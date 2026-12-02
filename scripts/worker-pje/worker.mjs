@@ -69,7 +69,7 @@ const importar = rel => import(pathToFileURL(path.join(RAIZ, rel)).href);
 let codigoSaida = 0;
 try {
   // libs do projeto só depois do .env carregado (leem process.env)
-  const { TRIBUNAIS_PJE, buscarProcessoPje } = await importar('lib/fonte-pje.js');
+  const { TRIBUNAIS_PJE, buscarProcessoPje, apiPjeDoNumero } = await importar('lib/fonte-pje.js');
   const { montarNovidadesPje, gravarComNovidades, ehMovPJe, chaveMov, tituloProcesso,
           abrirExecucao, fecharExecucao, alertarAdmins } = await importar('lib/sync-comum.js');
 
@@ -93,13 +93,15 @@ try {
   log(`${processos.length} processo(s) na fila.`);
 
   const execId = GRAVAR ? await abrirExecucao(admin, 'pje') : null;
-  const t = { consultados: 0, comInedito: 0, ineditos: 0, novos: 0, importantes: 0, naoEncontrados: 0, falhas: 0, gravados: 0 };
+  const t = { semFonte: 0, consultados: 0, comInedito: 0, ineditos: 0, novos: 0, importantes: 0, naoEncontrados: 0, falhas: 0, gravados: 0 };
   const relatorio = [];
   let falhasSeguidas = 0, parou = null;
   const agora = () => new Date().toISOString();
 
   for (const proc of processos) {
     if (Date.now() - inicio > ORCAMENTO_MS) { parou = 'tempo'; break; }
+    // Grau sem fonte (ex.: 2º grau do TRF1, atrás do Cloudflare): fica com o DataJud.
+    if (!apiPjeDoNumero(proc.numero, proc.datajud_index)) { t.semFonte++; continue; }
     try {
       const pjeSalvos = (proc.movimentos_recentes || []).filter(ehMovPJe);
       let p = await buscarProcessoPje(proc.numero, proc.datajud_index, { paginas: pjeSalvos.length ? 1 : PAGINAS_PRIMEIRA });
@@ -143,7 +145,7 @@ try {
     await dormir(PAUSA_MS);
   }
 
-  const resumo = `${t.consultados} consultado(s), ${t.naoEncontrados} não encontrado(s) no PJe, ${t.comInedito} com andamento inédito ` +
+  const resumo = `${t.consultados} consultado(s)${t.semFonte ? ` (+${t.semFonte} em grau sem fonte PJe, ficam com o DataJud)` : ''}, ${t.naoEncontrados} não encontrado(s) no PJe, ${t.comInedito} com andamento inédito ` +
     `(${t.ineditos} andamento(s), ${t.novos} novidade(s), ${t.importantes} com aviso), ${t.falhas} falha(s)` +
     (GRAVAR ? `, ${t.gravados} gravado(s)` : '') + (parou ? ` — PAROU: ${parou}` : '') +
     ` em ${Math.round((Date.now() - inicio) / 1000)}s`;

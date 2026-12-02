@@ -13,7 +13,7 @@
 
 import readline from 'node:readline/promises';
 import { datajudIndexFromNumero, movimentosDosHits, lerOab } from '../../lib/sync-comum.js';
-import { buscarProcessoPje, apiPjeDoNumero } from '../../lib/fonte-pje.js';
+import { buscarProcessoPje, apiPjeDoNumero, TRIBUNAIS_PJE } from '../../lib/fonte-pje.js';
 
 const DATAJUD_KEY = 'cDZHYzlZa0JadVREZDJCendQbXY6SkJlTzNjLV9TRENyQk1RdnFKZGRQdw==';
 const ESPERA_MS   = 70000;   // o próprio CNJ desiste aos 60s
@@ -34,7 +34,10 @@ function diagnostico(status, corpo) {
 // Fonte alternativa: consulta pública do PJe do próprio tribunal (lib/fonte-pje.js).
 async function testarPje(numero, indice) {
   const api = apiPjeDoNumero(numero, indice);
-  if (!api) return;
+  if (!api) {
+    if (TRIBUNAIS_PJE[indice]) console.log(`  PJe ${TRIBUNAIS_PJE[indice].sigla}: este grau ainda não tem fonte PJe (ex.: 2º grau do TRF1 está atrás do Cloudflare) — só o DataJud.\n`);
+    return;
+  }
   console.log(`  PJe ${api.sigla} ${api.grau}º grau · consultando...`);
   const t0 = Date.now();
   try {

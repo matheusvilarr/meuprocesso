@@ -76,8 +76,8 @@ window.FONTES_JURIDICAS = [
     cobertura: 'TJDFT, TRF1, TRF5, TRF6, TJMG, TJBA, TJPE, TJMA e outros tribunais em PJe',
     acesso: 'Site público por tribunal; navegador automatizado (Playwright); alguns têm captcha',
     status: 'worker-pronto', prioridade: 1,
-    onde: 'lib/fonte-pje.js · scripts/worker-pje (TJDFT 1º e 2º grau)',
-    proximo: 'API JSON aberta da consulta pública (sem captcha), ~0,2s por consulta. Worker pronto e testado (01/12/2026) — falta o .env e revisar a 1ª simulação. Outros PJe: acrescentar o endereço em TRIBUNAIS_PJE.',
+    onde: 'lib/fonte-pje.js · scripts/worker-pje (TJDFT 1º e 2º grau, TRF1 1º grau)',
+    proximo: 'API JSON aberta da consulta pública (sem captcha), ~0,2s por consulta. Worker pronto e testado (01/12/2026) — falta o .env e revisar a 1ª simulação. TRF1 2º grau fica atrás do Cloudflare (precisa navegador real, como o STJ). Outros PJe: acrescentar o endereço em TRIBUNAIS_PJE.',
     url: 'https://pje-consultapublica.tjdft.jus.br/',
   },
   {

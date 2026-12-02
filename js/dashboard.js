@@ -4597,7 +4597,7 @@ function _movRotina(m, contexto = []) {
   if (!m || _ehMovDJEN(m)) return false;
   const n = _semAcento(m.nome);
   // Publicação vinda do PJe repete o aviso do DJEN — rotina sempre (lib/sync-comum.js)
-  if (_ehMovPJe(m) && /^(publicad[oa]\b.*\bem \d|disponibilizad[oa] no dj)/.test(n)) return true;
+  if (_ehMovPJe(m) && /^(publicad[oa]\b.*\bem \d|disponibilizad[oa] no dj|expedicao de publicacao)/.test(n)) return true;
   if (_ROTINA_RE.some(r => r.test(n))) return true;
   // "Publicação" do DataJud repete a intimação que o DJEN já trouxe com o texto
   if (/^(publicacao|disponibilizacao no diario)/.test(n)) {

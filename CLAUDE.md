@@ -350,7 +350,8 @@ Teste rápido das APIs do CNJ a partir do computador local (sem Vercel): `script
 
 ## Worker local do PJe (`scripts/worker-pje/`)
 
-Andamentos direto da consulta pública do PJe do tribunal (hoje TJDFT 1º e 2º grau), sem DataJud.
+Andamentos direto da consulta pública do PJe do tribunal (hoje TJDFT 1º e 2º grau e TRF1 1º grau —
+o 2º grau do TRF1 está atrás do Cloudflare), sem DataJud.
 O site de consulta é um app Angular que lê uma API JSON aberta — endereço em `/assets/env.js` do
 site; rotas `/v1/processos?numeroProcesso=`, `/v1/processos/{id}/movimentacoes?page=N` (15 por página).
 Cliente em `lib/fonte-pje.js` (`TRIBUNAIS_PJE` — outro tribunal em PJe = acrescentar o endereço).
