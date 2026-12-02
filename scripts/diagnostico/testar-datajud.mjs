@@ -13,6 +13,7 @@
 
 import readline from 'node:readline/promises';
 import { datajudIndexFromNumero, movimentosDosHits, lerOab } from '../../lib/sync-comum.js';
+import { buscarProcessoPje, apiPjeDoNumero } from '../../lib/fonte-pje.js';
 
 const DATAJUD_KEY = 'cDZHYzlZa0JadVREZDJCendQbXY6SkJlTzNjLV9TRENyQk1RdnFKZGRQdw==';
 const ESPERA_MS   = 70000;   // o próprio CNJ desiste aos 60s
@@ -30,10 +31,29 @@ function diagnostico(status, corpo) {
   return `Resposta inesperada (${status}).`;
 }
 
+// Fonte alternativa: consulta pública do PJe do próprio tribunal (lib/fonte-pje.js).
+async function testarPje(numero, indice) {
+  const api = apiPjeDoNumero(numero, indice);
+  if (!api) return;
+  console.log(`  PJe ${api.sigla} ${api.grau}º grau · consultando...`);
+  const t0 = Date.now();
+  try {
+    const p = await buscarProcessoPje(numero, indice);
+    if (!p) return console.log(`  ✗ O PJe respondeu em ${segundos(t0)}, mas não achou o processo nesse grau.`);
+    console.log(`  ✓ PJE FUNCIONANDO em ${segundos(t0)}: ${p.classe || '—'} · ${p.totalMovimentos ?? '?'} andamento(s) no total`);
+    console.log('    Últimos andamentos (direto do tribunal):');
+    for (const m of p.movimentos.slice(0, 5)) console.log(`      ${fmtData(m.data + '-03:00')}  ${m.nome}`);
+  } catch (e) {
+    console.log(`  ✗ PJe falhou em ${segundos(t0)}: ${e.message}`);
+  }
+  console.log('');
+}
+
 async function testarNumero(numero) {
   const limpo = numero.replace(/\D/g, '');
   const indice = datajudIndexFromNumero(limpo);
   if (!indice) return console.log('  Não reconheci o tribunal desse número (precisa ter 20 dígitos no padrão CNJ).');
+  await testarPje(numero, indice);
   console.log(`  DataJud · índice ${indice} · consultando (pode levar até 60s)...`);
   const t0 = Date.now();
   let r, texto;

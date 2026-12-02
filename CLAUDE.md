@@ -348,6 +348,20 @@ Teste rápido das APIs do CNJ a partir do computador local (sem Vercel): `script
 
 ---
 
+## Worker local do PJe (`scripts/worker-pje/`)
+
+Andamentos direto da consulta pública do PJe do tribunal (hoje TJDFT 1º e 2º grau), sem DataJud.
+O site de consulta é um app Angular que lê uma API JSON aberta — endereço em `/assets/env.js` do
+site; rotas `/v1/processos?numeroProcesso=`, `/v1/processos/{id}/movimentacoes?page=N` (15 por página).
+Cliente em `lib/fonte-pje.js` (`TRIBUNAIS_PJE` — outro tribunal em PJe = acrescentar o endereço).
+- **Simula por padrão**; grava só com `PJE_GRAVAR=1` no `.env` (o mesmo `.env` do worker do DJEN serve).
+- Regras em `montarNovidadesPje` (`lib/sync-comum.js`): andamentos marcados `_fonte: 'pje'`, somados sem
+  apagar nada; mesmo horário de um andamento do DataJud = mesmo andamento (`minutosEquivalentes`, aceita
+  ±3h de fuso); "Novo" só para o que é mais recente que o último andamento salvo; publicação do PJe é
+  rotina (o aviso vem do DJEN); CPF mascarado (`mascararCpf`).
+- `montarNovidadesDatajud` e `_atualizacaoDatajud` (navegador) **preservam** os andamentos do PJe e não
+  re-avisam o que já veio por ele. Mudou um, mude os três.
+
 ## Worker local do DJEN (`scripts/worker-djen/`)
 
 Roda a **mesma** rotina do cron `?tipo=djen` (`lib/djen-cadernos.js`) a partir de um computador

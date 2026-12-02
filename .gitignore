@@ -20,3 +20,9 @@ img/screenshots-antigos/
 # Worker local do DJEN — log e trava de execução (o .env já cai na regra .env*)
 scripts/worker-djen/*.log
 scripts/worker-djen/.rodando
+
+# Worker local do PJe — log, trava e relatórios (têm números de processo de clientes)
+scripts/worker-pje/*.log
+scripts/worker-pje/.rodando
+scripts/worker-pje/simulacao-*.txt
+scripts/worker-pje/gravacao-*.txt

@@ -3563,6 +3563,8 @@ function renderizarTimelineCNJ(proc) {
                   ? `<span style="margin-left:6px;background:var(--gray-100);color:var(--gray-400);font-size:10px;font-weight:600;padding:1px 6px;border-radius:4px">LOG</span>`
                   : m._fonte === 'djen'
                     ? '<span style="margin-left:6px;background:#fef3c7;color:#92400e;font-size:10px;font-weight:600;padding:1px 6px;border-radius:4px">DJEN</span>'
+                    : m._fonte === 'pje'
+                    ? '<span style="margin-left:6px;background:#ede9fe;color:#5b21b6;font-size:10px;font-weight:600;padding:1px 6px;border-radius:4px" title="Direto do site do tribunal (PJe)">PJe</span>'
                     : '<span style="margin-left:6px;background:#e8f0fe;color:#053958;font-size:10px;font-weight:600;padding:1px 6px;border-radius:4px">CNJ</span>'
               }
               ${_hrefExterno(m._url)
@@ -4548,6 +4550,18 @@ function _ehMovDJEN(m) {
   return m?._fonte === 'djen' || (m?.nome || '').startsWith('DJEN');
 }
 
+// Andamento trazido da consulta pública do PJe (scripts/worker-pje) e o "mesmo
+// horário" entre fontes — mesma regra de lib/sync-comum.js (ehMovPJe, minutosEquivalentes).
+function _ehMovPJe(m) { return m?._fonte === 'pje'; }
+function _minutosEquivalentes(m) {
+  const base = _chaveMov(m).split('|')[0];
+  if (base.length < 16) return [base];
+  const t = Date.parse(base + ':00Z');
+  if (isNaN(t)) return [base];
+  const fmt = ms => new Date(ms).toISOString().slice(0, 16);
+  return [base, fmt(t + 3 * 3600000), fmt(t - 3 * 3600000)];
+}
+
 // Mesma regra do servidor (api/cron/sincronizar.js → mesmoMovDJEN)
 function _mesmoMovDJEN(a, b) {
   if (a?._url && b?._url) return a._url === b._url;
@@ -4582,6 +4596,8 @@ const _diaMs = m => Date.parse(String(m?.data || '').slice(0, 10));
 function _movRotina(m, contexto = []) {
   if (!m || _ehMovDJEN(m)) return false;
   const n = _semAcento(m.nome);
+  // Publicação vinda do PJe repete o aviso do DJEN — rotina sempre (lib/sync-comum.js)
+  if (_ehMovPJe(m) && /^(publicad[oa]\b.*\bem \d|disponibilizad[oa] no dj)/.test(n)) return true;
   if (_ROTINA_RE.some(r => r.test(n))) return true;
   // "Publicação" do DataJud repete a intimação que o DJEN já trouxe com o texto
   if (/^(publicacao|disponibilizacao no diario)/.test(n)) {
@@ -4715,7 +4731,9 @@ async function _processoFresco(id) {
 function _atualizacaoDatajud(proc, resultado) {
   let movs = Array.isArray(resultado) ? resultado : (resultado?.movimentos || []);
   const salvos      = proc.movimentos_recentes || [];
-  const anteriores  = salvos.filter(m => !_ehMovDJEN(m));
+  const anteriores  = salvos.filter(m => !_ehMovDJEN(m) && !_ehMovPJe(m));
+  const pjeSalvos   = salvos.filter(_ehMovPJe);
+  const minutosPje  = new Set(pjeSalvos.flatMap(_minutosEquivalentes));
   // Mesma trava do servidor (lib/sync-comum.js → montarNovidadesDatajud):
   // resposta sem movimentos não pode apagar o histórico já salvo.
   if (!movs.length && anteriores.length) movs = anteriores;
@@ -4727,12 +4745,15 @@ function _atualizacaoDatajud(proc, resultado) {
   const novos = anteriores.length
     ? movs.filter(m => {
         const dia = String(m.data || '').slice(0, 10);
-        return !conhecidas.has(_chaveMov(m)) && dia && dia >= limite30d && (!importadoEm || dia >= importadoEm);
+        return !conhecidas.has(_chaveMov(m)) && dia && dia >= limite30d && (!importadoEm || dia >= importadoEm)
+          && !_minutosEquivalentes(m).some(k => minutosPje.has(k));   // já chegou pelo PJe
       }).map(m => ({ ...m, _detectadoEm: hoje }))
     : [];
   for (const m of novos) chegada.set(_chaveMov(m), hoje);
 
-  const final = [...movs.map(m => chegada.has(_chaveMov(m)) ? { ...m, _detectadoEm: chegada.get(_chaveMov(m)) } : m), ...salvos.filter(_ehMovDJEN)]
+  const minutosDatajud = new Set(movs.flatMap(_minutosEquivalentes));
+  const final = [...movs.map(m => chegada.has(_chaveMov(m)) ? { ...m, _detectadoEm: chegada.get(_chaveMov(m)) } : m), ...salvos.filter(_ehMovDJEN),
+                 ...pjeSalvos.filter(m => !_minutosEquivalentes(m).some(k => minutosDatajud.has(k)))]
     .sort((a, b) => (b.data || '') > (a.data || '') ? 1 : -1)
     .slice(0, 100);
 
