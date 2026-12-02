@@ -1,0 +1,134 @@
+// Testes das regras de gravação dos andamentos (sem rede, sem banco).
+// Rodar antes de publicar: node --test scripts/teste-fontes/
+//
+// Cobrem o que já deu problema ou foi decidido com o Lucas/Matheus:
+// soma sem apagar, duplicata entre fontes, "Novo" só do que é recente,
+// publicação do PJe como rotina, CPF mascarado, fuso do TJMT, e o mesmo
+// comportamento no servidor (lib/sync-comum.js) e no navegador (js/dashboard.js).
+
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { montarNovidadesPje, montarNovidadesDatajud, movRotina } from '../../lib/sync-comum.js';
+import { mascararCpf } from '../../lib/fonte-comum.js';
+import { dataPjeParaIso } from '../../lib/fonte-pje.js';
+import { dataTjmtParaIso } from '../../lib/fonte-tjmt.js';
+
+const RAIZ = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
+const dia = n => new Date(Date.now() - n * 86400000).toISOString().slice(0, 10);   // n dias atrás
+
+// Processo com o DataJud parado há 34+ dias e uma publicação recente do DJEN
+const salvos = [
+  { nome: 'Juntada de Certidão',    data: `${dia(34)}T15:05:01` },
+  { nome: 'Conclusos para decisão', data: `${dia(40)}T10:00:00` },
+  { nome: 'DJEN — Intimação',       data: `${dia(5)}T00:00:00`, _fonte: 'djen', _url: 'https://x/1' },
+];
+const proc = { movimentos_recentes: salvos, created_at: `${dia(300)}T00:00:00`, notificacao_pendente: false, novos_movimentos: [] };
+const doPje = [
+  { nome: 'Publicado Decisão em 23/11/2026.',   data: `${dia(2)}T02:15:34` },
+  { nome: 'Deferido o pedido de FULANO',        data: `${dia(6)}T14:00:00` },
+  { nome: 'Recebidos os autos',                 data: `${dia(10)}T09:00:00` },
+  { nome: 'Juntada de certidão',                data: `${dia(34)}T15:05:01` },   // = DataJud, outro nome
+  { nome: 'Audiência de conciliação realizada', data: `${dia(50)}T15:00:00` },   // antigo e inédito
+];
+
+test('PJe: soma sem apagar e não duplica andamento do DataJud', () => {
+  const r = montarNovidadesPje(proc, doPje);
+  assert.equal(r.ineditos, 4);
+  for (const n of ['Juntada de Certidão', 'Conclusos para decisão', 'DJEN — Intimação']) {
+    assert.ok(r.upd.movimentos_recentes.some(m => m.nome === n), `apagou "${n}"`);
+  }
+  assert.equal(r.upd.movimentos_recentes.filter(m => m._fonte === 'pje').length, 4);
+});
+
+test('PJe: "Novo" só para o que é mais recente que o último andamento salvo', () => {
+  const r = montarNovidadesPje(proc, doPje);
+  assert.equal(r.novos.length, 3);
+  assert.ok(!r.novos.some(m => /Audiência/.test(m.nome)), 'histórico antigo virou novidade');
+  assert.ok(r.importantes.some(m => /Deferido/.test(m.nome)));
+  assert.ok(!r.importantes.some(m => /Publicado/.test(m.nome)), 'publicação do PJe deveria ser rotina');
+  assert.equal(r.upd.notificacao_pendente, true);
+});
+
+test('PJe: rodar de novo sem novidade não grava nada', () => {
+  const r1 = montarNovidadesPje(proc, doPje);
+  const r2 = montarNovidadesPje({ ...proc, movimentos_recentes: r1.upd.movimentos_recentes }, doPje);
+  assert.equal(r2.upd, null);
+});
+
+test('PJe: 1ª passada avisa o importante do mesmo dia do andamento mais recente', () => {
+  const r = montarNovidadesPje({ movimentos_recentes: [], created_at: `${dia(300)}T00:00:00` }, [
+    { nome: 'Recebidos os autos',             data: `${dia(0)}T10:16:30` },
+    { nome: 'Transitado em Julgado em 01/12', data: `${dia(0)}T10:16:29` },
+    { nome: 'Decorrido prazo de FULANO',      data: `${dia(1)}T02:15:00` },
+  ]);
+  assert.ok(r.importantes.some(m => /Transitado/.test(m.nome)));
+  assert.ok(!r.novos.some(m => /Decorrido/.test(m.nome)));
+});
+
+test('DataJud depois do PJe: não re-avisa, mantém o PJe e tira a duplicata', () => {
+  const comPje = { ...proc, movimentos_recentes: montarNovidadesPje(proc, doPje).upd.movimentos_recentes };
+  const r = montarNovidadesDatajud(comPje, [
+    { nome: 'Decisão',                data: `${dia(6)}T14:00:00` },     // = "Deferido o pedido" do PJe
+    { nome: 'Juntada de Certidão',    data: `${dia(34)}T15:05:01` },
+    { nome: 'Conclusos para decisão', data: `${dia(40)}T10:00:00` },
+  ]);
+  assert.equal(r.novos.length, 0);
+  const movs = r.upd.movimentos_recentes;
+  assert.ok(movs.some(m => m._fonte === 'pje' && /Publicado/.test(m.nome)), 'apagou andamento do PJe');
+  assert.ok(movs.some(m => m.nome === 'Decisão') && !movs.some(m => /Deferido/.test(m.nome)), 'duplicata ficou');
+  assert.ok(movs.some(m => m._fonte === 'djen'), 'apagou o DJEN');
+});
+
+test('DataJud: resposta sem movimentos não apaga o histórico', () => {
+  const r = montarNovidadesDatajud(proc, []);
+  assert.equal(r.upd.movimentos_recentes.length, 3);
+  assert.equal(r.novos.length, 0);
+});
+
+test('rotina: publicações do PJe sim, "Publicação" do DataJud sem DJEN ao lado não', () => {
+  assert.equal(movRotina({ nome: 'Expedição de Publicação ao Diário de Justiça Eletrônico Nacional.', _fonte: 'pje' }), true);
+  assert.equal(movRotina({ nome: 'Disponibilizado no DJ Eletrônico em 19/11/2026', _fonte: 'pje' }), true);
+  assert.equal(movRotina({ nome: 'Publicação' }, []), false);
+});
+
+test('CPF mascarado; número de processo intacto', () => {
+  assert.equal(mascararCpf('Deferido o pedido de FULANO - CPF: 045.835.866-55 (EXEQUENTE).'),
+               'Deferido o pedido de FULANO - CPF: ***.835.866-** (EXEQUENTE).');
+  assert.equal(mascararCpf('processo 0710601-55.2024.8.07.0020'), 'processo 0710601-55.2024.8.07.0020');
+});
+
+test('datas: PJe e TJMT (Cuiabá → Brasília)', () => {
+  assert.equal(dataPjeParaIso('19/11/2026 02:58:43'), '2026-11-19T02:58:43');
+  assert.equal(dataTjmtParaIso('2026-11-20T11:21:57.245-04:00'), '2026-11-20T12:21:57');
+});
+
+test('navegador faz o mesmo que o servidor (_atualizacaoDatajud, _movRotina)', () => {
+  const linhas = fs.readFileSync(path.join(RAIZ, 'js', 'dashboard.js'), 'utf8').split(/\r?\n/);
+  const ini = re => linhas.findIndex(l => re.test(l));
+  const fimFuncao = i => linhas.findIndex((l, j) => j > i && l === '}');
+  const a = ini(/^function _ehMovDJEN\(/), b = fimFuncao(ini(/^function _movRotina\(/));
+  const c = ini(/^function _atualizacaoDatajud\(/), d = fimFuncao(c);
+  assert.ok(a >= 0 && b > a && c >= 0 && d > c, 'funções do navegador não encontradas — mudaram de nome?');
+  const codigo = linhas.slice(a, b + 1).join('\n') + '\n' + linhas.slice(c, d + 1).join('\n');
+  const { _atualizacaoDatajud, _movRotina } = new Function('_corrigirMojibake', '_tituloProcesso',
+    codigo + '; return { _atualizacaoDatajud, _movRotina };')(s => s, s => s);
+
+  const r = _atualizacaoDatajud({ movimentos_recentes: [
+    { nome: 'Juntada de Certidão', data: `${dia(34)}T15:05:01` },
+    { nome: 'Deferido o pedido de FULANO', data: `${dia(6)}T14:00:00`, _fonte: 'pje' },
+    { nome: 'Publicado Decisão em 23/11/2026.', data: `${dia(2)}T02:15:34`, _fonte: 'pje' },
+    { nome: 'DJEN — Intimação', data: `${dia(5)}T00:00:00`, _fonte: 'djen' },
+  ], created_at: dia(300), nome: 'X', numero: '1' }, { movimentos: [
+    { nome: 'Decisão', data: `${dia(6)}T14:00:00` },
+    { nome: 'Juntada de Certidão', data: `${dia(34)}T15:05:01` },
+  ] });
+  const nomes = r.upd.movimentos_recentes.map(m => m.nome);
+  assert.equal(r.novos.length, 0, 'navegador re-avisou o que veio pelo PJe');
+  assert.ok(nomes.includes('Publicado Decisão em 23/11/2026.'), 'navegador apagou o PJe');
+  assert.ok(nomes.includes('Decisão') && !nomes.includes('Deferido o pedido de FULANO'), 'navegador deixou duplicata');
+  assert.ok(nomes.includes('DJEN — Intimação'), 'navegador apagou o DJEN');
+  assert.equal(_movRotina({ nome: 'Disponibilizado no DJ Eletrônico em 19/11/2026', _fonte: 'pje' }), true);
+});

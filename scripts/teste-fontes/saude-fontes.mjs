@@ -1,0 +1,152 @@
+// Saúde das fontes de andamentos e publicações — rotina de teste diária.
+//
+// Para cada fonte, pega um processo REAL e recente no DJEN (nada fixo no código:
+// número de processo de terceiro não fica gravado no repositório) e confere:
+//   1. responde (sem erro, sem captcha/bloqueio novo);
+//   2. o formato ainda é o esperado (consegue ler os andamentos);
+//   3. os dados estão frescos (para o PJe/TJMT: o processo que teve publicação
+//      no DJEN tem andamento a partir dessa data no tribunal);
+//   4. o tempo de resposta.
+// Sites de tribunal mudam sem aviso — é isso que esta rotina pega.
+//
+// Uso:  node scripts/teste-fontes/saude-fontes.mjs            (só mostra o relatório)
+//       node scripts/teste-fontes/saude-fontes.mjs --alertar  (com o .env dos workers: registra no
+//         histórico de execuções do painel e manda e-mail aos admins quando uma fonte falha)
+// Ou:   scripts\teste-fontes\rodar.bat — roda os testes de regras e depois este.
+
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { parseEnv } from 'node:util';
+import { buscarProcessoPje } from '../../lib/fonte-pje.js';
+
+const PASTA = path.dirname(fileURLToPath(import.meta.url));
+const ALERTAR = process.argv.includes('--alertar');
+const LENTO_MS = 10000;
+const DATAJUD_KEY = 'cDZHYzlZa0JadVREZDJCendQbXY6SkJlTzNjLV9TRENyQk1RdnFKZGRQdw==';
+const diaBR = (n = 0) => new Date(Date.now() - 3 * 3600 * 1000 - n * 86400000).toISOString().slice(0, 10);
+
+async function djen(params) {
+  const q = new URLSearchParams({ dataDisponibilizacaoInicio: diaBR(10), dataDisponibilizacaoFim: diaBR(0), itensPorPagina: 50, pagina: 1, ...params });
+  const r = await fetch(`https://comunicaapi.pje.jus.br/api/v1/comunicacao?${q}`, { signal: AbortSignal.timeout(20000) });
+  if (!r.ok) throw new Error(`DJEN respondeu ${r.status}`);
+  return (await r.json()).items || [];
+}
+
+// Processos recentes do DJEN de um tribunal (com a data da publicação), filtrados.
+async function candidatos(sigla, filtro = () => true, max = 4) {
+  const vistos = new Map();
+  for (const i of await djen({ siglaTribunal: sigla })) {
+    const n = i.numeroprocessocommascara;
+    if (n && filtro(n) && !vistos.has(n)) vistos.set(n, i.data_disponibilizacao);
+  }
+  return [...vistos].slice(0, max).map(([numero, publicadoEm]) => ({ numero, publicadoEm }));
+}
+
+const resultados = [];
+function registrar(fonte, nivel, detalhe, ms) {
+  resultados.push({ fonte, nivel, detalhe, ms });
+  const icone = { ok: '✔', atencao: '!', falha: '✖' }[nivel];
+  console.log(`${icone} ${fonte.padEnd(22)} ${String(ms ?? '').padStart(6)}ms  ${detalhe}`);
+}
+
+async function medir(fonte, fn) {
+  const t0 = Date.now();
+  try {
+    const { nivel, detalhe } = await fn();
+    const ms = Date.now() - t0;
+    registrar(fonte, nivel === 'ok' && ms > LENTO_MS ? 'atencao' : nivel, ms > LENTO_MS ? `${detalhe} (lento)` : detalhe, ms);
+  } catch (e) {
+    registrar(fonte, 'falha', String(e.message || e).slice(0, 200), Date.now() - t0);
+  }
+}
+
+// ── Fontes ────────────────────────────────────────────────────────────────────
+
+await medir('DJEN', async () => {
+  const itens = await djen({ siglaTribunal: 'TJDFT', dataDisponibilizacaoInicio: diaBR(5) });
+  if (!itens.length) return { nivel: 'atencao', detalhe: 'nenhuma publicação do TJDFT nos últimos 5 dias (feriado? DJEN parado?)' };
+  const ultima = itens.map(i => i.data_disponibilizacao).sort().pop();
+  if (!('destinatarioadvogados' in itens[0]) || !('link' in itens[0])) return { nivel: 'falha', detalhe: 'formato mudou: faltam campos que o robô lê' };
+  return { nivel: 'ok', detalhe: `${itens.length} publicação(ões), a mais recente de ${ultima}` };
+});
+
+await medir('DataJud', async () => {
+  const r = await fetch('https://api-publica.datajud.cnj.jus.br/api_publica_tjdft/_search', {
+    method: 'POST', signal: AbortSignal.timeout(70000),
+    headers: { Authorization: `APIKey ${DATAJUD_KEY}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ size: 1, track_total_hits: false, query: { range: { dataHoraUltimaAtualizacao: { gte: 'now-7d' } } }, _source: ['dataHoraUltimaAtualizacao'] }),
+  });
+  const t = await r.text();
+  if (r.status === 429 || /rejected_execution/.test(t)) return { nivel: 'falha', detalhe: `sobrecarregado (HTTP ${r.status}, fila cheia)` };
+  if (!r.ok) return { nivel: 'falha', detalhe: `HTTP ${r.status}` };
+  const j = JSON.parse(t);
+  if (j.timed_out || j._shards?.failed > 0) return { nivel: 'falha', detalhe: 'resposta pela metade (shards com falha)' };
+  if (!(j.hits?.hits || []).length) return { nivel: 'falha', detalhe: 'responde, mas sem nenhum dado novo do TJDFT nos últimos 7 dias (CNJ não está recebendo dados)' };
+  return { nivel: 'ok', detalhe: `dado mais recente: ${j.hits.hits[0]._source.dataHoraUltimaAtualizacao}` };
+});
+
+// Fonte direta do tribunal: o processo que saiu no DJEN tem andamento a partir dessa data?
+// `toleranciaDias`: atraso normal da fonte em relação ao DJEN. Medido em 02/12/2026:
+// PJe do TJDFT/TRF1 tem o andamento no mesmo dia; o portal do TJMT fica 5 a 11 dias atrás
+// (10 processos com publicação em 02/12: o andamento mais recente era de 27/11 ou antes).
+async function fonteTribunal(fonte, sigla, indice, filtro, toleranciaDias = 2) {
+  await medir(fonte, async () => {
+    const lista = await candidatos(sigla, filtro);
+    if (!lista.length) return { nivel: 'atencao', detalhe: `sem processo do ${sigla} no DJEN para testar` };
+    let lidos = 0, melhor = null;
+    for (const c of lista) {
+      const p = await buscarProcessoPje(c.numero, indice);
+      if (!p || !p.movimentos.length) continue;
+      lidos++;
+      const maisRecente = p.movimentos[0].data.slice(0, 10);
+      const atraso = Math.round((Date.parse(c.publicadoEm) - Date.parse(maisRecente)) / 86400000);
+      if (!melhor || atraso < melhor.atraso) melhor = { atraso, maisRecente, publicadoEm: c.publicadoEm, total: p.movimentos.length };
+      if (atraso <= toleranciaDias) break;
+    }
+    if (!lidos) return { nivel: 'falha', detalhe: `nenhum de ${lista.length} processo(s) testado(s) voltou com andamentos — fonte fora do ar ou formato mudou` };
+    const txt = `${lidos} processo(s) lido(s); andamento mais recente ${melhor.maisRecente} para publicação de ${melhor.publicadoEm} no DJEN`;
+    return melhor.atraso <= toleranciaDias
+      ? { nivel: 'ok', detalhe: txt }
+      : { nivel: 'atencao', detalhe: `${txt} — ${melhor.atraso} dia(s) de atraso (normal até ${toleranciaDias})` };
+  });
+}
+
+await fonteTribunal('PJe TJDFT 1º grau', 'TJDFT', 'api_publica_tjdft', n => !/\.0000$/.test(n));
+await fonteTribunal('PJe TJDFT 2º grau', 'TJDFT', 'api_publica_tjdft', n => /\.0000$/.test(n));
+await fonteTribunal('PJe TRF1 1º grau',  'TRF1',  'api_publica_trf1',  n => !/\.0000$/.test(n));
+await fonteTribunal('TJMT',              'TJMT',  'api_publica_tjmt',  () => true, 14);
+
+// ── Resumo, histórico e alerta ────────────────────────────────────────────────
+
+const falhas = resultados.filter(r => r.nivel === 'falha');
+const atencao = resultados.filter(r => r.nivel === 'atencao');
+console.log(`\n${resultados.length} fonte(s): ${resultados.length - falhas.length - atencao.length} ok, ${atencao.length} com atenção, ${falhas.length} com falha.`);
+
+if (ALERTAR) {
+  const envPath = [path.join(PASTA, '..', 'worker-djen', '.env'), path.join(PASTA, '..', 'worker-pje', '.env')].find(p => fs.existsSync(p));
+  if (!envPath) {
+    console.log('(--alertar: sem .env dos workers — nada registrado nem enviado)');
+  } else {
+    for (const [k, v] of Object.entries(parseEnv(fs.readFileSync(envPath, 'utf8').replace(/^﻿/, '')))) if (v) process.env[k] = v;
+    delete process.env.VERCEL; delete process.env.CRON_SECRET;
+    process.env.VERCEL_REGION = 'worker-local';
+    const { createClient } = await import('@supabase/supabase-js');
+    const { abrirExecucao, fecharExecucao, alertarAdmins } = await import('../../lib/sync-comum.js');
+    const admin = createClient('https://ctsjhsdblallguftycqs.supabase.co', process.env.SUPABASE_SERVICE_KEY);
+    const id = await abrirExecucao(admin, 'teste-fontes');
+    await fecharExecucao(admin, id, {
+      inicioMs: Date.now() - resultados.reduce((s, r) => s + (r.ms || 0), 0),
+      processados: resultados.length,
+      resultados: Object.fromEntries(resultados.map(r => [r.fonte, `${r.nivel}: ${r.detalhe}`])),
+      erro: falhas.length ? `${falhas.length} fonte(s) com falha: ${falhas.map(f => f.fonte).join(', ')}` : null,
+    });
+    // 1 e-mail por fonte por dia (trava em notif_log), só para falha — "atenção" fica no histórico.
+    for (const f of falhas) {
+      await alertarAdmins(admin, `fonte-${f.fonte.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`, `Fonte de dados com problema: ${f.fonte}`,
+        `A rotina de teste diária encontrou um problema na fonte "${f.fonte}": ${f.detalhe}. Os andamentos/publicações que vêm dela podem não estar atualizando.`);
+    }
+    console.log('(registrado no histórico de execuções do painel' + (falhas.length ? ' e admins avisados por e-mail' : '') + ')');
+  }
+}
+process.exit(falhas.length ? 1 : 0);

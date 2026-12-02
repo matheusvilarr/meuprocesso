@@ -348,6 +348,15 @@ Teste rápido das APIs do CNJ a partir do computador local (sem Vercel): `script
 
 ---
 
+## Rotina de teste das fontes (`scripts/teste-fontes/`)
+
+- **Antes de publicar:** `node --test scripts/teste-fontes/` — regras de gravação dos andamentos
+  (soma sem apagar, duplicata entre fontes, "Novo", rotina, CPF, fuso, servidor = navegador).
+- **Diária (agendada):** `saude-fontes.mjs --alertar` — para cada fonte pega um processo real e recente
+  no DJEN e confere se responde, formato, frescor e tempo; registra no histórico de execuções
+  (`teste-fontes`) e avisa os admins por e-mail quando uma fonte falha.
+- **Worker novo = fonte nova em `saude-fontes.mjs`** (com o atraso normal dela) e teste em `regras.test.mjs`.
+
 ## Worker local do PJe (`scripts/worker-pje/`)
 
 Andamentos direto da consulta pública do tribunal (hoje TJDFT 1º e 2º grau, TRF1 1º grau — o 2º grau do
