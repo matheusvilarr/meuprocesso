@@ -6,7 +6,7 @@
 // o plano de não depender de uma fonte só: cada fonte vira um worker
 // (scripts/…) e o status aqui é atualizado no MESMO commit que cria o worker.
 //
-// status: 'em-uso' | 'instavel' | 'worker-pronto' | 'planejado' | 'avaliar' | 'pausado' | 'descartado'
+// status: 'em-uso' | 'instavel' | 'worker-pronto' | 'planejado' | 'avaliar' | 'precisa-acesso' | 'pausado' | 'descartado'
 // prioridade: 1 (fazer primeiro) a 3; null = não se aplica
 // Levantamento inicial: 25/11/2026.
 
@@ -229,27 +229,53 @@ window.TRIBUNAIS_ESTADUAIS = [
   { sigla: 'TJAL',  uf: 'AL', indice: 'api_publica_tjal',  sistema: 'e-SAJ',  status: 'avaliar' },
   { sigla: 'TJAP',  uf: 'AP', indice: 'api_publica_tjap',  sistema: 'Tucujuris (sistema próprio)', status: 'avaliar', confirmar: true },
   { sigla: 'TJAM',  uf: 'AM', indice: 'api_publica_tjam',  sistema: 'e-SAJ',  status: 'avaliar', confirmar: true },
-  { sigla: 'TJBA',  uf: 'BA', indice: 'api_publica_tjba',  sistema: 'PJe (e-SAJ/Projudi em acervos antigos)', status: 'avaliar' },
-  { sigla: 'TJCE',  uf: 'CE', indice: 'api_publica_tjce',  sistema: 'e-SAJ + PJe (criminal migrou para o PJe em 2026)', status: 'avaliar' },
+  { sigla: 'TJBA',  uf: 'BA', indice: 'api_publica_tjba',  sistema: 'PJe (e-SAJ/Projudi em acervos antigos)', status: 'precisa-acesso', obs: 'Testado 01/12/2026: PJe antigo com reCAPTCHA na consulta pública — precisa de MNI (credencial do advogado) ou login no portal nacional' },
+  { sigla: 'TJCE',  uf: 'CE', indice: 'api_publica_tjce',  sistema: 'e-SAJ + PJe (criminal migrou para o PJe em 2026)', status: 'precisa-acesso', obs: 'Testado 01/12/2026: PJe (criminal) antigo com reCAPTCHA — precisa de MNI ou login no portal nacional' },
   { sigla: 'TJDFT', uf: 'DF', indice: 'api_publica_tjdft', sistema: 'PJe',    status: 'worker-pronto', obs: 'scripts/worker-pje — falta o .env e revisar a simulação' },
-  { sigla: 'TJES',  uf: 'ES', indice: 'api_publica_tjes',  sistema: 'PJe',    status: 'avaliar' },
+  { sigla: 'TJES',  uf: 'ES', indice: 'api_publica_tjes',  sistema: 'PJe',    status: 'precisa-acesso', obs: 'Testado 01/12/2026: a consulta pública redireciona para o portal nacional do CNJ (PDPJ), que exige login' },
   { sigla: 'TJGO',  uf: 'GO', indice: 'api_publica_tjgo',  sistema: 'Projudi', status: 'avaliar' },
-  { sigla: 'TJMA',  uf: 'MA', indice: 'api_publica_tjma',  sistema: 'PJe',    status: 'avaliar' },
-  { sigla: 'TJMT',  uf: 'MT', indice: 'api_publica_tjmt',  sistema: 'PJe',    status: 'avaliar' },
+  { sigla: 'TJMA',  uf: 'MA', indice: 'api_publica_tjma',  sistema: 'PJe',    status: 'precisa-acesso', obs: 'Testado 01/12/2026: PJe antigo com reCAPTCHA — precisa de MNI ou login no portal nacional' },
+  { sigla: 'TJMT',  uf: 'MT', indice: 'api_publica_tjmt',  sistema: 'PJe',    status: 'avaliar', obs: 'Testado 01/12/2026: portal próprio (consultaprocessual.tjmt.jus.br, app Angular) — investigar a API' },
   { sigla: 'TJMS',  uf: 'MS', indice: 'api_publica_tjms',  sistema: 'e-SAJ',  status: 'avaliar' },
-  { sigla: 'TJMG',  uf: 'MG', indice: 'api_publica_tjmg',  sistema: 'PJe → eproc (migração até abr/2027)', status: 'avaliar', obs: 'Durante a migração o processo pode estar em qualquer um dos dois' },
-  { sigla: 'TJPA',  uf: 'PA', indice: 'api_publica_tjpa',  sistema: 'PJe',    status: 'avaliar' },
-  { sigla: 'TJPB',  uf: 'PB', indice: 'api_publica_tjpb',  sistema: 'PJe',    status: 'avaliar' },
+  { sigla: 'TJMG',  uf: 'MG', indice: 'api_publica_tjmg',  sistema: 'PJe → eproc (migração até abr/2027)', status: 'precisa-acesso', obs: 'Testado 01/12/2026: PJe antigo com reCAPTCHA (e migrando para o eproc) — precisa de MNI ou login no portal nacional' },
+  { sigla: 'TJPA',  uf: 'PA', indice: 'api_publica_tjpa',  sistema: 'PJe',    status: 'avaliar', obs: 'Testado 01/12/2026: consulta unificada própria (consultas.tjpa.jus.br), sem captcha aparente — candidato a worker' },
+  { sigla: 'TJPB',  uf: 'PB', indice: 'api_publica_tjpb',  sistema: 'PJe',    status: 'avaliar', obs: 'Testado 01/12/2026: atrás do Cloudflare — precisa de navegador real (como o worker do STJ), sem login' },
   { sigla: 'TJPR',  uf: 'PR', indice: 'api_publica_tjpr',  sistema: 'Projudi → eproc (em fases, 2026)', status: 'avaliar', confirmar: true },
-  { sigla: 'TJPE',  uf: 'PE', indice: 'api_publica_tjpe',  sistema: 'PJe',    status: 'avaliar' },
-  { sigla: 'TJPI',  uf: 'PI', indice: 'api_publica_tjpi',  sistema: 'PJe',    status: 'avaliar' },
+  { sigla: 'TJPE',  uf: 'PE', indice: 'api_publica_tjpe',  sistema: 'PJe',    status: 'precisa-acesso', obs: 'Testado 01/12/2026: PJe antigo com reCAPTCHA — precisa de MNI ou login no portal nacional' },
+  { sigla: 'TJPI',  uf: 'PI', indice: 'api_publica_tjpi',  sistema: 'PJe',    status: 'precisa-acesso', obs: 'Testado 01/12/2026: a consulta pública redireciona para o portal nacional do CNJ (PDPJ), que exige login' },
   { sigla: 'TJRJ',  uf: 'RJ', indice: 'api_publica_tjrj',  sistema: 'eproc (migração do DCP/PJe)', status: 'avaliar', confirmar: true },
-  { sigla: 'TJRN',  uf: 'RN', indice: 'api_publica_tjrn',  sistema: 'PJe',    status: 'avaliar' },
+  { sigla: 'TJRN',  uf: 'RN', indice: 'api_publica_tjrn',  sistema: 'PJe',    status: 'avaliar', obs: 'Testado 01/12/2026: "Access Denied" para acesso automático — testar com navegador real' },
   { sigla: 'TJRS',  uf: 'RS', indice: 'api_publica_tjrs',  sistema: 'eproc',  status: 'avaliar' },
-  { sigla: 'TJRO',  uf: 'RO', indice: 'api_publica_tjro',  sistema: 'PJe',    status: 'avaliar' },
+  { sigla: 'TJRO',  uf: 'RO', indice: 'api_publica_tjro',  sistema: 'PJe',    status: 'precisa-acesso', obs: 'Testado 01/12/2026: PJe antigo com reCAPTCHA — precisa de MNI ou login no portal nacional' },
   { sigla: 'TJRR',  uf: 'RR', indice: 'api_publica_tjrr',  sistema: 'Projudi', status: 'avaliar', confirmar: true },
   { sigla: 'TJSC',  uf: 'SC', indice: 'api_publica_tjsc',  sistema: 'eproc',  status: 'avaliar' },
   { sigla: 'TJSE',  uf: 'SE', indice: 'api_publica_tjse',  sistema: 'Sistema próprio / PJe', status: 'avaliar', confirmar: true },
   { sigla: 'TJSP',  uf: 'SP', indice: 'api_publica_tjsp',  sistema: 'e-SAJ (migração para o eproc anunciada)', status: 'avaliar', confirmar: true },
   { sigla: 'TJTO',  uf: 'TO', indice: 'api_publica_tjto',  sistema: 'eproc',  status: 'avaliar' },
+];
+
+// ── Acessos a criar ──────────────────────────────────────────────────────────
+// Levantados ao testar os TJs em PJe (01/12/2026): o que destravaria as fontes que
+// hoje não têm consulta automática aberta. Marcar 'feito: true' quando o acesso existir.
+window.ACESSOS_NECESSARIOS = [
+  { acesso: 'Conta no portal nacional do CNJ (PDPJ / Jus.br) de um advogado do escritório',
+    comoObter: 'Login gov.br + aplicativo autenticador (MFA, obrigatório desde 18/05/2026)',
+    destrava: 'Consulta processual nacional (portaldeservicos.pdpj.jus.br) — usada hoje por TJES e TJPI; provavelmente cobre vários outros tribunais',
+    cuidado: 'O worker precisaria renovar a sessão com o código do autenticador; conferir os termos de uso antes', feito: false },
+  { acesso: 'Credenciais MNI do advogado em cada tribunal',
+    comoObter: 'Login/senha do PJe ou certificado digital do advogado, conforme o tribunal (regras e versão do MNI variam)',
+    destrava: 'Webservice oficial de consulta (consultarProcesso, consultarAvisosPendentes) — TJBA, TJMA, TJPE, TJRO, TJMG, TJCE e outros com captcha na consulta pública',
+    cuidado: 'Guardar credencial de advogado é sensível: cofre de senhas, nunca em código', feito: false },
+  { acesso: 'Certificado digital A1 (e-CPF) de um advogado',
+    comoObter: 'Autoridade certificadora (ICP-Brasil)',
+    destrava: 'MNI nos tribunais que exigem certificado em vez de senha',
+    cuidado: 'Arquivo + senha do certificado no computador do worker, protegidos', feito: false },
+  { acesso: 'Conta em API paga de dados jurídicos (Escavador, Judit ou Codilo)',
+    comoObter: 'Contrato com o fornecedor (cotação)',
+    destrava: 'Plano B para tribunais sem fonte gratuita — consulta e monitoramento com webhook',
+    cuidado: 'Custo mensal; comparar cobertura com os tribunais dos clientes', feito: false },
+  { acesso: 'Nenhum login — só navegador real no worker (como o da fila STJ)',
+    comoObter: 'Scrapling/Playwright no computador do worker (já instalado para a fila STJ)',
+    destrava: 'TRF1 2º grau e TJPB (Cloudflare), TJRN (Access Denied), andamentos do STJ',
+    cuidado: 'Mais lento e mais frágil que API aberta', feito: false },
 ];

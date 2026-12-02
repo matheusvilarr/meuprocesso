@@ -80,6 +80,7 @@ const STATUS_FONTE = {
   'worker-pronto': { label: 'Worker pronto',          classe: 'pronto' },
   'planejado':     { label: 'Planejado',              classe: 'planejado' },
   'avaliar':       { label: 'A avaliar',              classe: 'avaliar' },
+  'precisa-acesso': { label: 'Precisa de acesso',     classe: 'critico' },
   'pausado':       { label: 'Pausado',                classe: 'neutro' },
   'descartado':    { label: 'Descartado',             classe: 'neutro' },
 };
@@ -147,7 +148,27 @@ function renderTribunaisEstaduais() {
         </tr>`;
       }).join('')}</tbody>
     </table></div>
-    ${outros.length ? `<p class="fontes-intro" style="margin-top:12px"><strong>Processos em outros tribunais:</strong> ${outros.join(' · ')}</p>` : ''}`;
+    ${outros.length ? `<p class="fontes-intro" style="margin-top:12px"><strong>Processos em outros tribunais:</strong> ${outros.join(' · ')}</p>` : ''}
+    ${renderAcessosNecessarios()}`;
+}
+
+// Acessos (logins, credenciais, contas) que destravariam as fontes sem consulta aberta.
+function renderAcessosNecessarios() {
+  const acessos = window.ACESSOS_NECESSARIOS || [];
+  if (!acessos.length) return '';
+  return `
+    <h3 class="fontes-grupo">Acessos a criar</h3>
+    <p class="fontes-intro">O que falta para as fontes marcadas "Precisa de acesso" (e as que precisam de navegador real).</p>
+    <div class="adm-table-wrap"><table class="adm-table fontes-tabela">
+      <thead><tr><th>Acesso</th><th>Como obter</th><th>Destrava</th><th>Cuidado</th><th>Situação</th></tr></thead>
+      <tbody>${acessos.map(a => `<tr>
+        <td><strong>${esc(a.acesso)}</strong></td>
+        <td>${esc(a.comoObter)}</td>
+        <td>${esc(a.destrava)}</td>
+        <td><span class="fonte-sub">${esc(a.cuidado || '')}</span></td>
+        <td><span class="fonte-chip ${a.feito ? 'ok' : 'avaliar'}">${a.feito ? 'Feito' : 'A criar'}</span></td>
+      </tr>`).join('')}</tbody>
+    </table></div>`;
 }
 
 // ── AVISO AOS ADVOGADOS ────────────────────────────────────────────────────────
