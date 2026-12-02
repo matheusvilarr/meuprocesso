@@ -107,7 +107,10 @@ try {
       let p = await buscarProcessoPje(proc.numero, proc.datajud_index, { paginas: pjeSalvos.length ? 1 : PAGINAS_PRIMEIRA });
       t.consultados++;
       falhasSeguidas = 0;
-      if (!p) { t.naoEncontrados++; await dormir(PAUSA_MS); continue; }
+      // Não achou, ou achou sem nenhum andamento visível (processo sigiloso, recém-
+      // distribuído): não marca como verificado — "verificado sem dado" foi o que
+      // escondeu a pane do DataJud. Fica com as outras fontes.
+      if (!p || !p.movimentos.length) { t.naoEncontrados++; await dormir(PAUSA_MS); continue; }
       // Muita coisa nova desde a última passada (nenhum dos 15 mais recentes conhecido): busca mais.
       const conhecidas = new Set(pjeSalvos.map(chaveMov));
       if (pjeSalvos.length && p.movimentos.length && p.movimentos.every(m => !conhecidas.has(chaveMov(m)))) {
