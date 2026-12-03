@@ -8,7 +8,8 @@ Duas partes:
    **Rodar antes de publicar:** `node --test scripts/teste-fontes/`
 
 2. **Saúde das fontes** (`saude-fontes.mjs`, online) — para cada fonte (DJEN, DataJud, PJe TJDFT 1º e 2º
-   grau, PJe TRF1 1º grau, TJMT) pega um processo **real e recente no DJEN** (nenhum número fixo no código)
+   grau, PJe TRF1 1º grau, TJMT) pega um processo **real e recente no DJEN** (nenhum número fixo no código;
+   o STF não publica no DJEN e usa uma ação pública histórica, a ADI 4277, só para conferir formato)
    e confere se responde, se o formato ainda é o esperado, se os dados estão frescos e o tempo.
    - ✔ ok · ! atenção (lento ou mais atrasado que o normal da fonte) · ✖ falha
    - Atraso normal medido em 02/12/2026: PJe do TJDFT/TRF1 no mesmo dia; portal do TJMT 5 a 11 dias.

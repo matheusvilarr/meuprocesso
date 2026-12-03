@@ -117,6 +117,16 @@ await fonteTribunal('PJe TJDFT 2º grau', 'TJDFT', 'api_publica_tjdft', n => /\.
 await fonteTribunal('PJe TRF1 1º grau',  'TRF1',  'api_publica_trf1',  n => !/\.0000$/.test(n));
 await fonteTribunal('TJMT',              'TJMT',  'api_publica_tjmt',  () => true, 14);
 
+// STF: não publica no DJEN (tem DJe próprio), então não dá pra tirar um processo recente
+// de lá. Usa uma ação pública histórica e encerrada (ADI 4277, julgada em 2011) só para
+// conferir que o portal responde e que o formato ainda é lido — o frescor não se aplica.
+await medir('STF', async () => {
+  const p = await buscarProcessoPje('0006667-55.2009.0.01.0000', 'api_publica_stf');
+  if (!p) return { nivel: 'falha', detalhe: 'busca por número único não achou a ADI 4277 — portal ou busca mudaram' };
+  if (p.movimentos.length < 100) return { nivel: 'falha', detalhe: `só ${p.movimentos.length} andamento(s) lidos da ADI 4277 (eram 116) — formato do HTML mudou?` };
+  return { nivel: 'ok', detalhe: `${p.registro || 'ADI 4277'}: ${p.movimentos.length} andamento(s) lidos (formato ok; frescor não se aplica)` };
+});
+
 // ── Resumo, histórico e alerta ────────────────────────────────────────────────
 
 const falhas = resultados.filter(r => r.nivel === 'falha');

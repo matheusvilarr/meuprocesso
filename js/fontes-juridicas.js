@@ -141,9 +141,9 @@ window.FONTES_JURIDICAS = [
     traz: 'Andamentos',
     cobertura: 'STF',
     acesso: 'Consulta pública no portal',
-    status: 'planejado', prioridade: 2,
-    onde: null,
-    proximo: 'Testado 02/12/2026: aberto, sem captcha — busca por número único (listarProcessos.asp?numeroUnico=20 dígitos) e andamentos em abaAndamentos.asp. Atenção: andamento só com data (sem hora) e nomes diferentes do DataJud — precisa de regra própria contra aviso em dobro.',
+    status: 'worker-pronto', prioridade: null,
+    onde: 'lib/fonte-stf.js · scripts/worker-pje',
+    proximo: 'Worker pronto (02/12/2026): processos com índice do STF e os que subiram ao STF (número do STF registrado — busca pelo número de origem). Andamento só com data: o DataJud não re-avisa o que veio por aqui. Falta o .env.',
     url: 'https://portal.stf.jus.br/processos/',
   },
   {

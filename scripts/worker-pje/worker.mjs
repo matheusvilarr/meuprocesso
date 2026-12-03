@@ -70,7 +70,7 @@ let codigoSaida = 0;
 try {
   // libs do projeto só depois do .env carregado (leem process.env)
   const { TRIBUNAIS_PJE, buscarProcessoPje, apiPjeDoNumero } = await importar('lib/fonte-pje.js');
-  const { montarNovidadesPje, gravarComNovidades, ehMovPJe, chaveMov, tituloProcesso,
+  const { montarNovidadesPje, gravarComNovidades, ehMovPJe, chaveMov, tituloProcesso, CLASSES_STF,
           abrirExecucao, fecharExecucao, alertarAdmins } = await importar('lib/sync-comum.js');
 
   const admin   = createClient(SUPA_URL, process.env.SUPABASE_SERVICE_KEY);
@@ -79,18 +79,33 @@ try {
   log(`Iniciando — modo ${GRAVAR ? 'GRAVAÇÃO' : 'SIMULAÇÃO (nada é gravado)'} — tribunais: ${indices.map(i => TRIBUNAIS_PJE[i].sigla).join(', ')}`);
 
   // Fila: quem foi verificado há mais tempo primeiro (nunca verificado antes de todos).
-  const processos = [];
-  for (let de = 0; ; de += 1000) {
-    const { data, error } = await admin.from('processos')
-      .select('id, user_id, numero, nome, classe, created_at, datajud_index, movimentos_recentes, notificacao_pendente, novos_movimentos')
-      .in('datajud_index', indices).not('numero', 'is', null).neq('status', 'Arquivado')
-      .order('ultima_verificacao', { ascending: true, nullsFirst: true }).order('id')
-      .range(de, de + 999);
-    if (error) throw new Error(`Falha ao ler processos: ${error.message}`);
-    processos.push(...(data || []));
-    if ((data || []).length < 1000) break;
+  const CAMPOS = 'id, user_id, numero, nome, classe, created_at, datajud_index, numero_registro_superior, movimentos_recentes, notificacao_pendente, novos_movimentos';
+  const lerTodos = async (filtrar) => {
+    const linhas = [];
+    for (let de = 0; ; de += 1000) {
+      const { data, error } = await filtrar(admin.from('processos').select(CAMPOS))
+        .not('numero', 'is', null).neq('status', 'Arquivado')
+        .order('ultima_verificacao', { ascending: true, nullsFirst: true }).order('id')
+        .range(de, de + 999);
+      if (error) throw new Error(`Falha ao ler processos: ${error.message}`);
+      linhas.push(...(data || []));
+      if ((data || []).length < 1000) break;
+    }
+    return linhas;
+  };
+  // 1) processos do próprio tribunal da fonte (índice do DataJud).
+  const processos = (await lerTodos(q => q.in('datajud_index', indices)))
+    .map(p => ({ ...p, _indiceFonte: p.datajud_index, _marcaVerificado: true }));
+  // 2) processos que SUBIRAM ao STF (número do STF registrado, ex.: "ARE 1570000"):
+  //    o STF acha pelo número de origem. Consultar o STF NÃO marca como verificado —
+  //    senão o processo sairia da fila do DataJud do tribunal de origem.
+  if (indices.includes('api_publica_stf')) {
+    const filtroStf = CLASSES_STF.map(c => `numero_registro_superior.like.${c} %`).join(',');
+    for (const p of await lerTodos(q => q.or(filtroStf))) {
+      if (p.datajud_index !== 'api_publica_stf') processos.push({ ...p, _indiceFonte: 'api_publica_stf', _marcaVerificado: false });
+    }
   }
-  log(`${processos.length} processo(s) na fila.`);
+  log(`${processos.length} consulta(s) na fila.`);
 
   const execId = GRAVAR ? await abrirExecucao(admin, 'pje') : null;
   const t = { semFonte: 0, consultados: 0, comInedito: 0, ineditos: 0, novos: 0, importantes: 0, naoEncontrados: 0, falhas: 0, gravados: 0 };
@@ -101,10 +116,10 @@ try {
   for (const proc of processos) {
     if (Date.now() - inicio > ORCAMENTO_MS) { parou = 'tempo'; break; }
     // Grau sem fonte (ex.: 2º grau do TRF1, atrás do Cloudflare): fica com o DataJud.
-    if (!apiPjeDoNumero(proc.numero, proc.datajud_index)) { t.semFonte++; continue; }
+    if (!apiPjeDoNumero(proc.numero, proc._indiceFonte)) { t.semFonte++; continue; }
     try {
       const pjeSalvos = (proc.movimentos_recentes || []).filter(ehMovPJe);
-      let p = await buscarProcessoPje(proc.numero, proc.datajud_index, { paginas: pjeSalvos.length ? 1 : PAGINAS_PRIMEIRA });
+      let p = await buscarProcessoPje(proc.numero, proc._indiceFonte, { paginas: pjeSalvos.length ? 1 : PAGINAS_PRIMEIRA });
       t.consultados++;
       falhasSeguidas = 0;
       // Não achou, ou achou sem nenhum andamento visível (processo sigiloso, recém-
@@ -114,7 +129,7 @@ try {
       // Muita coisa nova desde a última passada (nenhum dos 15 mais recentes conhecido): busca mais.
       const conhecidas = new Set(pjeSalvos.map(chaveMov));
       if (pjeSalvos.length && p.movimentos.length && p.movimentos.every(m => !conhecidas.has(chaveMov(m)))) {
-        p = await buscarProcessoPje(proc.numero, proc.datajud_index, { paginas: PAGINAS_PRIMEIRA }) || p;
+        p = await buscarProcessoPje(proc.numero, proc._indiceFonte, { paginas: PAGINAS_PRIMEIRA }) || p;
       }
 
       const r = montarNovidadesPje(proc, p.movimentos);
@@ -122,20 +137,25 @@ try {
         ? { nome: tituloProcesso(p.classe), classe: tituloProcesso(p.classe) } : {};
       if (r.ineditos) {
         t.comInedito++; t.ineditos += r.ineditos; t.novos += r.novos.length; t.importantes += r.importantes.length;
-        relatorio.push(`${proc.numero}: ${r.ineditos} andamento(s) inédito(s), ${r.novos.length} novidade(s)` +
+        const rotulo = proc._indiceFonte !== proc.datajud_index ? `${proc.numero} (no STF: ${proc.numero_registro_superior})` : proc.numero;
+        relatorio.push(`${rotulo}: ${r.ineditos} andamento(s) inédito(s), ${r.novos.length} novidade(s)` +
           (r.importantes.length ? ` — AVISA: ${r.importantes.map(m => m.nome).join(' | ')}` : ''));
       }
 
       if (GRAVAR) {
-        const verificado = { ultima_verificacao: agora(), sync_ultima_tentativa: agora(), sync_falhas: 0, sync_ultimo_erro: null, ...completar };
+        const verificado = proc._marcaVerificado
+          ? { ultima_verificacao: agora(), sync_ultima_tentativa: agora(), sync_falhas: 0, sync_ultimo_erro: null, ...completar }
+          : { ...completar };
         if (r.upd) {
           // Relê o processo na hora e monta de novo (não desfaz um "lido" — ver gravarComNovidades).
           const g = await gravarComNovidades(admin, proc.id, fresco => {
             const m = montarNovidadesPje({ ...proc, ...fresco }, p.movimentos);
-            return { ...m, upd: { ...(m.upd || {}), ...verificado } };
+            const upd = { ...(m.upd || {}), ...verificado };
+            return { ...m, upd: Object.keys(upd).length ? upd : null };
           });
           if (g.gravado) t.gravados++;
-        } else {
+        } else if (Object.keys(verificado).length) {
+          // Sem andamento inédito: só marca a verificação (consulta só ao STF não marca nada).
           const { error } = await admin.from('processos').update(verificado).eq('id', proc.id);
           if (error) throw new Error(`Falha ao gravar: ${error.message}`);
         }

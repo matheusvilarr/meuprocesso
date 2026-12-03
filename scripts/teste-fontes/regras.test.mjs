@@ -15,6 +15,7 @@ import { montarNovidadesPje, montarNovidadesDatajud, movRotina } from '../../lib
 import { mascararCpf } from '../../lib/fonte-comum.js';
 import { dataPjeParaIso } from '../../lib/fonte-pje.js';
 import { dataTjmtParaIso } from '../../lib/fonte-tjmt.js';
+import { lerAndamentosStf } from '../../lib/fonte-stf.js';
 
 const RAIZ = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const dia = n => new Date(Date.now() - n * 86400000).toISOString().slice(0, 10);   // n dias atrás
@@ -105,6 +106,40 @@ test('datas: PJe e TJMT (Cuiabá → Brasília)', () => {
   assert.equal(dataTjmtParaIso('2026-11-20T11:21:57.245-04:00'), '2026-11-20T12:21:57');
 });
 
+test('STF: lê data, nome e complemento do HTML do portal (estrutura de 02/12/2026)', () => {
+  const html = `<div class="processo-andamentos m-t-8"><ul>
+    <li><div class="andamento-item"><div class="andamento-inner"><div class="message-head clearfix"><div class="andamento-detalhe">
+      <div class="col-md-3 p-l-0"><div class="andamento-data ">01/12/2014</div></div>
+      <div class="col-md-5 p-l-0 d-flex align-items-center gap-4"><h5 class="andamento-nome ">Baixa ao arquivo do STF, Guia nº</h5></div>
+      <div class="col-md-4 andamento-docs"> </div><div class="col-md-3 p-0"></div><div class="col-md-9 p-0">10034/2014</div>
+    </div></div></div></div></li>
+    <li><div class="andamento-item"><div class="andamento-inner"><div class="message-head clearfix"><div class="andamento-detalhe">
+      <div class="col-md-3 p-l-0"><div class="andamento-data ">27/11/2014</div></div>
+      <div class="col-md-5 p-l-0"><h5 class="andamento-nome ">Transitado(a) em julgado</h5></div>
+      <div class="col-md-3 p-0"></div><div class="col-md-9 p-0"></div>
+    </div></div></div></div></li></ul></div>`;
+  assert.deepEqual(lerAndamentosStf(html), [
+    { nome: 'Baixa ao arquivo do STF, Guia nº 10034/2014', data: '2014-12-01T00:00:00' },
+    { nome: 'Transitado(a) em julgado', data: '2014-11-27T00:00:00' },
+  ]);
+});
+
+test('STF só com data: o DataJud não re-avisa o que a fonte direta já trouxe', () => {
+  // processo que veio pelo STF (andamento sem hora, nomes do STF)
+  const comStf = { ...proc, movimentos_recentes: [...salvos,
+    { nome: 'Conclusos ao(à) Relator(a)', data: `${dia(3)}T00:00:00`, _fonte: 'pje' },
+    { nome: 'Decisão monocrática - negado seguimento', data: `${dia(1)}T00:00:00`, _fonte: 'pje' }] };
+  const r = montarNovidadesDatajud(comStf, [
+    { nome: 'Conclusão',                data: `${dia(3)}T14:22:10` },   // = "Conclusos" do STF
+    { nome: 'Negação de Seguimento',     data: `${dia(1)}T18:05:00` },   // = decisão do STF
+    { nome: 'Juntada de Certidão',       data: `${dia(34)}T15:05:01` },
+  ]);
+  assert.equal(r.novos.length, 0, 'DataJud re-avisou andamento que veio pelo STF');
+  // e o que for de dia posterior ao último andamento do STF continua avisando
+  const r2 = montarNovidadesDatajud(comStf, [{ nome: 'Baixa definitiva', data: `${dia(0)}T09:00:00` }, ...salvos.slice(0, 2)]);
+  assert.equal(r2.novos.length, 1);
+});
+
 test('navegador faz o mesmo que o servidor (_atualizacaoDatajud, _movRotina)', () => {
   const linhas = fs.readFileSync(path.join(RAIZ, 'js', 'dashboard.js'), 'utf8').split(/\r?\n/);
   const ini = re => linhas.findIndex(l => re.test(l));
@@ -131,4 +166,14 @@ test('navegador faz o mesmo que o servidor (_atualizacaoDatajud, _movRotina)', (
   assert.ok(nomes.includes('Decisão') && !nomes.includes('Deferido o pedido de FULANO'), 'navegador deixou duplicata');
   assert.ok(nomes.includes('DJEN — Intimação'), 'navegador apagou o DJEN');
   assert.equal(_movRotina({ nome: 'Disponibilizado no DJ Eletrônico em 19/11/2026', _fonte: 'pje' }), true);
+
+  // STF só com data: o navegador também não re-avisa
+  const rStf = _atualizacaoDatajud({ movimentos_recentes: [
+    { nome: 'Juntada de Certidão', data: `${dia(34)}T15:05:01` },
+    { nome: 'Conclusos ao(à) Relator(a)', data: `${dia(3)}T00:00:00`, _fonte: 'pje' },
+  ], created_at: dia(300), nome: 'X', numero: '1' }, { movimentos: [
+    { nome: 'Conclusão', data: `${dia(3)}T14:22:10` },
+    { nome: 'Juntada de Certidão', data: `${dia(34)}T15:05:01` },
+  ] });
+  assert.equal(rStf.novos.length, 0, 'navegador re-avisou andamento que veio pelo STF');
 });

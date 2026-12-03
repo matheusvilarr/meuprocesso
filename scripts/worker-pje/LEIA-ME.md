@@ -2,7 +2,9 @@
 
 Traz os andamentos **direto da consulta pública do tribunal**, sem depender do DataJud do CNJ.
 Hoje cobre o **TJDFT** (1º e 2º grau), o **TRF1** (1º grau — o 2º grau fica atrás do Cloudflare e continua
-só com o DataJud) e o **TJMT** (pelo portal próprio de consulta, `lib/fonte-tjmt.js`). Outros tribunais em PJe entram em `lib/fonte-pje.js`
+só com o DataJud) o **TJMT** (pelo portal próprio de consulta, `lib/fonte-tjmt.js`) e o **STF** (`lib/fonte-stf.js` — inclusive
+processos que subiram ao STF e têm o número de lá registrado; esses não são marcados como verificados, para
+continuarem na fila do DataJud do tribunal de origem). Outros tribunais em PJe entram em `lib/fonte-pje.js`
 (`TRIBUNAIS_PJE`), conferindo o endereço da API no `/assets/env.js` do site de consulta de cada um.
 
 **Por quê:** na pane de nov/2026 o DataJud ficou semanas sem dados novos. A consulta pública do PJe

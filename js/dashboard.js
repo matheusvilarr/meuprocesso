@@ -4734,6 +4734,7 @@ function _atualizacaoDatajud(proc, resultado) {
   const anteriores  = salvos.filter(m => !_ehMovDJEN(m) && !_ehMovPJe(m));
   const pjeSalvos   = salvos.filter(_ehMovPJe);
   const minutosPje  = new Set(pjeSalvos.flatMap(_minutosEquivalentes));
+  const diaFonteDireta = pjeSalvos.map(m => String(m.data || '').slice(0, 10)).sort().pop() || '';
   // Mesma trava do servidor (lib/sync-comum.js → montarNovidadesDatajud):
   // resposta sem movimentos não pode apagar o histórico já salvo.
   if (!movs.length && anteriores.length) movs = anteriores;
@@ -4746,7 +4747,8 @@ function _atualizacaoDatajud(proc, resultado) {
     ? movs.filter(m => {
         const dia = String(m.data || '').slice(0, 10);
         return !conhecidas.has(_chaveMov(m)) && dia && dia >= limite30d && (!importadoEm || dia >= importadoEm)
-          && !_minutosEquivalentes(m).some(k => minutosPje.has(k));   // já chegou pelo PJe
+          && !_minutosEquivalentes(m).some(k => minutosPje.has(k))    // já chegou pelo PJe
+          && (!diaFonteDireta || dia > diaFonteDireta);               // mesma regra do servidor (STF só tem data)
       }).map(m => ({ ...m, _detectadoEm: hoje }))
     : [];
   for (const m of novos) chegada.set(_chaveMov(m), hoje);

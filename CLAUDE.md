@@ -360,7 +360,11 @@ Teste rápido das APIs do CNJ a partir do computador local (sem Vercel): `script
 ## Worker local do PJe (`scripts/worker-pje/`)
 
 Andamentos direto da consulta pública do tribunal (hoje TJDFT 1º e 2º grau, TRF1 1º grau — o 2º grau do
-TRF1 está atrás do Cloudflare — e TJMT, pelo portal próprio, em `lib/fonte-tjmt.js`), sem DataJud.
+TRF1 está atrás do Cloudflare —, TJMT, pelo portal próprio, em `lib/fonte-tjmt.js`, e STF, em `lib/fonte-stf.js`),
+sem DataJud. STF: entram também os processos que **subiram** ao STF (`numero_registro_superior` com classe do
+STF — o portal acha pelo número de origem); consultar só o STF **não** marca o processo como verificado
+(ele continua na fila do DataJud do tribunal de origem). Andamento do STF só tem data: o DataJud só avisa o que
+for de dia posterior ao último andamento vindo da fonte direta (`montarNovidadesDatajud`).
 Processo que a fonte não acha, ou acha sem nenhum andamento, **não** é marcado como verificado.
 O site de consulta é um app Angular que lê uma API JSON aberta — endereço em `/assets/env.js` do
 site; rotas `/v1/processos?numeroProcesso=`, `/v1/processos/{id}/movimentacoes?page=N` (15 por página).
