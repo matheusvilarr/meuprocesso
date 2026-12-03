@@ -888,6 +888,7 @@ async function acaoSaude(req, res, admin) {
     totalAtivos, comIndice, desatualizados, nuncaVerificados, avisosSite, emailsPendentes, falhando,
     { data: ultimaVerif }, { data: fila }, { data: erros24h }, { data: ultimoEmail }, { data: assinaturas },
     execucoes24h, pedidosLicenca, emails24h, emailsMes,
+    ultimoTesteFontes, ultimoWorkerPje,
   ] = await Promise.all([
     // Vazão real: quantos processos tiveram consulta bem-sucedida na janela.
     contar(base().gte('ultima_verificacao', h6)),
@@ -917,6 +918,12 @@ async function acaoSaude(req, res, admin) {
     // null = tabela email_envios ainda não criada (migration_email_envios.sql)
     contar(admin.from('email_envios').select('id', { count: 'exact', head: true }).gte('enviado_em', h24)),
     contar(admin.from('email_envios').select('id', { count: 'exact', head: true }).gte('enviado_em', new Date(agora).toISOString().slice(0, 8) + '01')),
+    // Rotina de teste das fontes e worker de andamentos rodam no computador do
+    // escritório (scripts/), não na Vercel: a última execução de cada um, de quando for.
+    admin.from('cron_execucoes').select('iniciado_em, erro').eq('cron', 'teste-fontes')
+      .order('iniciado_em', { ascending: false }).limit(1).then(r => r.data?.[0] || null, () => null),
+    admin.from('cron_execucoes').select('iniciado_em, erro').eq('cron', 'pje')
+      .order('iniciado_em', { ascending: false }).limit(1).then(r => r.data?.[0] || null, () => null),
   ]);
 
   const djen = {
@@ -998,6 +1005,21 @@ async function acaoSaude(req, res, admin) {
     else if (pDia >= 0.7 || pMes >= 0.7) add('atencao', `E-mails em ${Math.round(Math.max(pDia, pMes) * 100)}% do limite da Resend`,
       `${emails24h}/100 nas últimas 24h · ${emailsMes}/3.000 no mês. Hora de planejar o plano pago.`);
   }
+
+  // Se o computador do escritório fica desligado, a rotina de teste e o worker de
+  // andamentos simplesmente não rodam — sem estes alertas ninguém saberia (mesmo
+  // tipo de falha silenciosa da pane de nov/2026).
+  const horasDesde = e => e ? (agora - new Date(e.iniciado_em)) / 3600000 : null;
+  const hTeste = horasDesde(ultimoTesteFontes);
+  if (hTeste === null) add('info', 'Teste das fontes ainda não agendado',
+    'A rotina diária (scripts/teste-fontes) avisa quando uma fonte de andamentos ou publicações quebra. Agende no computador do escritório — ver o LEIA-ME da pasta.');
+  else if (hTeste > 36) add('atencao', 'Teste das fontes parado',
+    `A rotina diária não roda há ${Math.round(hTeste)}h — o computador do escritório pode estar desligado ou a tarefa agendada foi removida.`);
+  else if (ultimoTesteFontes.erro) add('critico', 'Fonte de dados com falha no último teste',
+    `${ultimoTesteFontes.erro}. Detalhe de cada fonte na aba Execuções.`, { tipo: 'aba', aba: 'execucoes', label: 'Ver execuções' });
+  const hPje = horasDesde(ultimoWorkerPje);
+  if (hPje !== null && hPje > 36) add('atencao', 'Worker de andamentos parado',
+    `O worker do PJe/TJMT/STF não roda há ${Math.round(hPje)}h — computador do escritório desligado ou tarefa agendada removida.`);
 
   const djenHorasSemConcluir = djen.ultimaConclusao ? (agora - new Date(djen.ultimaConclusao)) / 3600000 : null;
   if (djenHorasSemConcluir === null || djenHorasSemConcluir > 24) add('critico', 'DJEN parado',

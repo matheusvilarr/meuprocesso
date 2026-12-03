@@ -21,6 +21,13 @@ Duas partes:
   **histórico de execuções** do painel admin (`teste-fontes`) e manda **e-mail aos admins** quando uma
   fonte falha — 1 por fonte por dia.
 
+## O que os admins veem
+
+- **E-mail** quando uma fonte está em falha (1 por fonte por dia). "Atenção" não manda e-mail.
+- **Painel admin → Execuções:** cada rodada, com o resumo ("5 ok · 1 com atenção (TJMT) · 1 com falha (DataJud)").
+- **Painel admin → Saúde do sistema:** "Fonte de dados com falha no último teste", "Teste das fontes parado"
+  (não roda há mais de 36h — computador desligado ou tarefa removida) e "Teste das fontes ainda não agendado".
+
 ## Agendar (1x por dia, às 8h)
 
 No PowerShell, nesta pasta:

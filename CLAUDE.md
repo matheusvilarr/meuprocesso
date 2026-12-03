@@ -356,6 +356,9 @@ Teste rápido das APIs do CNJ a partir do computador local (sem Vercel): `script
   no DJEN e confere se responde, formato, frescor e tempo; registra no histórico de execuções
   (`teste-fontes`) e avisa os admins por e-mail quando uma fonte falha.
 - **Worker novo = fonte nova em `saude-fontes.mjs`** (com o atraso normal dela) e teste em `regras.test.mjs`.
+- Painel admin: aba Execuções mostra "Teste das fontes" e "Andamentos (PJe/TJMT/STF)" com resumo por fonte;
+  a Saúde do sistema avisa "Teste das fontes ainda não agendado", "Teste das fontes parado" (>36h — o
+  computador do escritório desligado), "Fonte de dados com falha no último teste" e "Worker de andamentos parado".
 
 ## Worker local do PJe (`scripts/worker-pje/`)
 

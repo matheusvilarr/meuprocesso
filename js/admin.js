@@ -1687,6 +1687,8 @@ const NOME_CRON = {
   oab: 'Busca por OAB',
   'datajud-manual': 'DataJud (botão do painel)',
   'datajud-manual-usuario': 'DataJud (um advogado)',
+  'teste-fontes': 'Teste das fontes',
+  pje: 'Andamentos (PJe/TJMT/STF)',
 };
 
 function renderExecucoes(d) {
@@ -1752,6 +1754,20 @@ function renderExecucoes(d) {
 
   const resumoLinha = e => {
     const x = e.resultados || {};
+    // Teste das fontes grava { "DJEN": "ok: ...", "TJMT": "atencao: ..." } — resume por situação.
+    if (e.cron === 'teste-fontes') {
+      const por = { ok: [], atencao: [], falha: [] };
+      for (const [fonte, txt] of Object.entries(x)) (por[String(txt).split(':')[0]] || por.ok).push(fonte);
+      return [por.ok.length && `${por.ok.length} ok`,
+              por.atencao.length && `${por.atencao.length} com atenção (${por.atencao.join(', ')})`,
+              por.falha.length && `${por.falha.length} com falha (${por.falha.join(', ')})`].filter(Boolean).join(' · ') || '—';
+    }
+    // Worker de andamentos (scripts/worker-pje)
+    if (e.cron === 'pje') {
+      return [`${x.consultados ?? 0} consultado(s)`, x.comInedito && `${x.comInedito} com andamento novo`,
+              x.importantes && `${x.importantes} aviso(s)`, x.naoEncontrados && `${x.naoEncontrados} não achado(s)`,
+              x.falhas && `${x.falhas} falha(s)`].filter(Boolean).join(' · ');
+    }
     const partes = [];
     if (x.novos != null)       partes.push(`${x.novos} novo(s)`);
     if (x.verificados != null) partes.push(`${x.verificados} verificados`);
@@ -1775,7 +1791,9 @@ function renderExecucoes(d) {
           <td><span style="font-size:11px;background:${s.bg};color:${s.cor};padding:2px 8px;border-radius:6px;white-space:nowrap;">${s.txt}</span></td>
           <td style="font-size:12px;">${e.duracao_ms != null ? Math.round(e.duracao_ms / 1000) + 's' : '—'}</td>
           <td style="font-size:12px;">${e.processados ?? '—'}</td>
-          <td style="font-size:12px;color:#374151;">${e.erro ? `<span style="color:#991b1b;">${esc(e.erro)}</span>` : esc(resumoLinha(e))}</td>
+          <td style="font-size:12px;color:#374151;">${e.cron === 'teste-fontes'
+            ? `<span style="color:${e.erro ? '#991b1b' : '#374151'};">${esc(resumoLinha(e))}</span>`
+            : e.erro ? `<span style="color:#991b1b;">${esc(e.erro)}</span>` : esc(resumoLinha(e))}</td>
           <td style="font-size:12px;">${e.fila ?? '—'}</td>
         </tr>`;
       }).join('')}
