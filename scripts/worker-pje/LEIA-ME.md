@@ -36,6 +36,11 @@ andamentos do dia anterior.
 2. Confira o arquivo `simulacao-AAAA-MM-DD.txt` que ele cria nesta pasta (fora do git).
 3. Estando certo, acrescente `PJE_GRAVAR=1` no `.env` — a partir daí ele grava.
 
+**Pôr um atraso grande em dia sem avisar ninguém** (feito em 07/12/2026 para a pane do DataJud: 125
+processos, 2.435 andamentos): `node worker.mjs --gravar --silencioso`. Grava só o histórico, sem "Novo"
+e sem e-mail; as rodadas seguintes avisam apenas o que for posterior ao último andamento salvo. Não é
+para o uso diário.
+
 ## Agendar
 
 Depois de ligar a gravação, a cada 3 horas das 7h às 22h:

@@ -11,7 +11,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { montarNovidadesPje, montarNovidadesDatajud, movRotina } from '../../lib/sync-comum.js';
+import { montarNovidadesPje, montarNovidadesDatajud, movRotina, silenciarNovidadesPje } from '../../lib/sync-comum.js';
 import { mascararCpf } from '../../lib/fonte-comum.js';
 import { dataPjeParaIso } from '../../lib/fonte-pje.js';
 import { dataTjmtParaIso } from '../../lib/fonte-tjmt.js';
@@ -57,6 +57,27 @@ test('PJe: rodar de novo sem novidade não grava nada', () => {
   const r1 = montarNovidadesPje(proc, doPje);
   const r2 = montarNovidadesPje({ ...proc, movimentos_recentes: r1.upd.movimentos_recentes }, doPje);
   assert.equal(r2.upd, null);
+});
+
+test('PJe silencioso: põe o atraso em dia sem avisar; a rodada seguinte avisa só o posterior', () => {
+  const pendente = { ...proc, notificacao_pendente: true, novos_movimentos: [{ nome: 'Antigo não lido', data: `${dia(40)}T10:00:00` }] };
+  const r = silenciarNovidadesPje(montarNovidadesPje(pendente, doPje));
+  assert.deepEqual(Object.keys(r.upd), ['movimentos_recentes'], 'silencioso só pode gravar o histórico');
+  assert.equal(r.upd.movimentos_recentes.filter(m => m._fonte === 'pje').length, 4);
+  assert.ok(!r.upd.movimentos_recentes.some(m => m._fonte === 'pje' && m._detectadoEm), 'ficou marca de "chegou hoje"');
+  assert.equal(r.importantes.length, 0);
+  // depois: só o andamento novo de verdade avisa
+  const depois = montarNovidadesPje({ ...proc, movimentos_recentes: r.upd.movimentos_recentes },
+    [{ nome: 'Julgado procedente o pedido', data: `${dia(0)}T11:00:00` }, ...doPje]);
+  assert.deepEqual(depois.novos.map(m => m.nome), ['Julgado procedente o pedido']);
+  assert.equal(depois.upd.notificacao_pendente, true);
+});
+
+test('PJe: histórico cheio (100) — inédito mais antigo que todos não regrava o processo', () => {
+  const cheio = Array.from({ length: 100 }, (_, i) => ({ nome: `Andamento ${i}`, data: `${dia(i + 1)}T10:00:00` }));
+  const r = montarNovidadesPje({ ...proc, movimentos_recentes: cheio }, [{ nome: 'Antiquíssimo', data: `${dia(500)}T10:00:00` }]);
+  assert.equal(r.upd, null);
+  assert.equal(r.ineditos, 0);
 });
 
 test('PJe: 1ª passada avisa o importante do mesmo dia do andamento mais recente', () => {

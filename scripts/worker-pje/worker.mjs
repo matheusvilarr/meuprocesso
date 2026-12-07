@@ -58,6 +58,10 @@ if (!process.env.SUPABASE_SERVICE_KEY) {
   process.exit(1);
 }
 const GRAVAR = process.argv.includes('--gravar') || process.env.PJE_GRAVAR === '1';
+// --silencioso: grava os andamentos no histórico sem "Novo" e sem e-mail. Usado uma vez,
+// para pôr em dia o atraso da pane do DataJud (decisão de 07/12/2026: o advogado não
+// recebe semanas de andamento de uma vez; dali em diante só avisa o que for posterior).
+const SILENCIOSO = process.argv.includes('--silencioso');
 
 if (fs.existsSync(TRAVA) && Date.now() - fs.statSync(TRAVA).mtimeMs < TRAVA_VELHA_MS) {
   log('Já tem uma execução em andamento — saindo.');
@@ -70,13 +74,13 @@ let codigoSaida = 0;
 try {
   // libs do projeto só depois do .env carregado (leem process.env)
   const { TRIBUNAIS_PJE, buscarProcessoPje, apiPjeDoNumero } = await importar('lib/fonte-pje.js');
-  const { montarNovidadesPje, gravarComNovidades, ehMovPJe, chaveMov, tituloProcesso, CLASSES_STF,
+  const { montarNovidadesPje, silenciarNovidadesPje, gravarComNovidades, ehMovPJe, chaveMov, tituloProcesso, CLASSES_STF,
           abrirExecucao, fecharExecucao, alertarAdmins } = await importar('lib/sync-comum.js');
 
   const admin   = createClient(SUPA_URL, process.env.SUPABASE_SERVICE_KEY);
   const indices = Object.keys(TRIBUNAIS_PJE);
   const inicio  = Date.now();
-  log(`Iniciando — modo ${GRAVAR ? 'GRAVAÇÃO' : 'SIMULAÇÃO (nada é gravado)'} — tribunais: ${indices.map(i => TRIBUNAIS_PJE[i].sigla).join(', ')}`);
+  log(`Iniciando — modo ${GRAVAR ? 'GRAVAÇÃO' : 'SIMULAÇÃO (nada é gravado)'}${SILENCIOSO ? ' SILENCIOSA (sem "Novo" e sem e-mail)' : ''} — tribunais: ${indices.map(i => TRIBUNAIS_PJE[i].sigla).join(', ')}`);
 
   // Fila: quem foi verificado há mais tempo primeiro (nunca verificado antes de todos).
   const CAMPOS = 'id, user_id, numero, nome, classe, created_at, datajud_index, numero_registro_superior, movimentos_recentes, notificacao_pendente, novos_movimentos';
@@ -149,7 +153,8 @@ try {
         if (r.upd) {
           // Relê o processo na hora e monta de novo (não desfaz um "lido" — ver gravarComNovidades).
           const g = await gravarComNovidades(admin, proc.id, fresco => {
-            const m = montarNovidadesPje({ ...proc, ...fresco }, p.movimentos);
+            let m = montarNovidadesPje({ ...proc, ...fresco }, p.movimentos);
+            if (SILENCIOSO) m = silenciarNovidadesPje(m);
             const upd = { ...(m.upd || {}), ...verificado };
             return { ...m, upd: Object.keys(upd).length ? upd : null };
           });
@@ -169,8 +174,10 @@ try {
   }
 
   const resumo = `${t.consultados} consultado(s)${t.semFonte ? ` (+${t.semFonte} em grau sem fonte PJe, ficam com o DataJud)` : ''}, ${t.naoEncontrados} não encontrado(s) no PJe, ${t.comInedito} com andamento inédito ` +
-    `(${t.ineditos} andamento(s), ${t.novos} novidade(s), ${t.importantes} com aviso), ${t.falhas} falha(s)` +
-    (GRAVAR ? `, ${t.gravados} gravado(s)` : '') + (parou ? ` — PAROU: ${parou}` : '') +
+    (SILENCIOSO
+      ? `(${t.ineditos} andamento(s) no histórico; sem o silencioso seriam ${t.novos} novidade(s), ${t.importantes} com aviso), ${t.falhas} falha(s)`
+      : `(${t.ineditos} andamento(s), ${t.novos} novidade(s), ${t.importantes} com aviso), ${t.falhas} falha(s)`) +
+    (GRAVAR ? `, ${t.gravados} gravado(s)` : '') + (SILENCIOSO ? ' — SILENCIOSO: ninguém foi avisado' : '') + (parou ? ` — PAROU: ${parou}` : '') +
     ` em ${Math.round((Date.now() - inicio) / 1000)}s`;
   log((GRAVAR ? 'Pronto: ' : 'SIMULAÇÃO pronta (nada foi gravado): ') + resumo);
 
@@ -189,7 +196,7 @@ try {
         `O worker do PJe parou: ${parou}. Os andamentos dos processos do ${indices.map(i => TRIBUNAIS_PJE[i].sigla).join(', ')} não foram atualizados nesta rodada.`);
     }
     // Andamento importante: e-mail na hora (mesmo disparo do worker do DJEN).
-    if (t.importantes && process.env.STJ_FILA_SECRET) {
+    if (t.importantes && !SILENCIOSO && process.env.STJ_FILA_SECRET) {
       try {
         const r = await fetch('https://www.meuprocesso.app.br/api/cron/verificar-atualizacoes?tipo=instant', {
           headers: { Authorization: `Bearer ${process.env.STJ_FILA_SECRET}` }, signal: AbortSignal.timeout(15000),

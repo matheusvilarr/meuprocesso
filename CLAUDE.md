@@ -373,6 +373,8 @@ O site de consulta é um app Angular que lê uma API JSON aberta — endereço e
 site; rotas `/v1/processos?numeroProcesso=`, `/v1/processos/{id}/movimentacoes?page=N` (15 por página).
 Cliente em `lib/fonte-pje.js` (`TRIBUNAIS_PJE` — outro tribunal em PJe = acrescentar o endereço).
 - **Simula por padrão**; grava só com `PJE_GRAVAR=1` no `.env` (o mesmo `.env` do worker do DJEN serve).
+- `--silencioso` (`silenciarNovidadesPje`): grava só o histórico, sem "Novo" nem e-mail — usado uma vez em
+  07/12/2026 para pôr em dia o atraso da pane (125 processos) sem despejar semanas de aviso no advogado.
 - Regras em `montarNovidadesPje` (`lib/sync-comum.js`): andamentos marcados `_fonte: 'pje'`, somados sem
   apagar nada; mesmo horário de um andamento do DataJud = mesmo andamento (`minutosEquivalentes`, aceita
   ±3h de fuso); "Novo" só para o que é mais recente que o último andamento salvo; publicação do PJe é
