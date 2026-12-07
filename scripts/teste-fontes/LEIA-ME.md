@@ -12,7 +12,7 @@ Duas partes:
    o STF não publica no DJEN e usa uma ação pública histórica, a ADI 4277, só para conferir formato)
    e confere se responde, se o formato ainda é o esperado, se os dados estão frescos e o tempo.
    - ✔ ok · ! atenção (lento ou mais atrasado que o normal da fonte) · ✖ falha
-   - Atraso normal medido em 02/12/2026: PJe do TJDFT/TRF1 no mesmo dia; portal do TJMT 5 a 11 dias.
+   - Atraso normal medido em 02/12/2026: PJe do TJDFT/TRF1 no mesmo dia; portal do TJMT 5 a 11 dias. O atraso é contado em dias úteis (tolerância: 2 no PJe, 10 no TJMT).
 
 ## Rodar
 

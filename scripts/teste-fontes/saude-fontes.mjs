@@ -36,9 +36,14 @@ async function djen(params) {
 // Processos recentes do DJEN de um tribunal (com a data da publicação), filtrados.
 async function candidatos(sigla, filtro = () => true, max = 4) {
   const vistos = new Map();
-  for (const i of await djen({ siglaTribunal: sigla })) {
-    const n = i.numeroprocessocommascara;
-    if (n && filtro(n) && !vistos.has(n)) vistos.set(n, i.data_disponibilizacao);
+  // Até 4 páginas: numa segunda cedo as 50 mais recentes do TJDFT podem ser todas de 1º grau.
+  for (let pagina = 1; pagina <= 4 && !vistos.size; pagina++) {
+    const itens = await djen({ siglaTribunal: sigla, pagina });
+    for (const i of itens) {
+      const n = i.numeroprocessocommascara;
+      if (n && filtro(n) && !vistos.has(n)) vistos.set(n, i.data_disponibilizacao);
+    }
+    if (itens.length < 50) break;
   }
   return [...vistos].slice(0, max).map(([numero, publicadoEm]) => ({ numero, publicadoEm }));
 }
@@ -88,8 +93,17 @@ await medir('DataJud', async () => {
 
 // Fonte direta do tribunal: o processo que saiu no DJEN tem andamento a partir dessa data?
 // `toleranciaDias`: atraso normal da fonte em relação ao DJEN. Medido em 02/12/2026:
-// PJe do TJDFT/TRF1 tem o andamento no mesmo dia; o portal do TJMT fica 5 a 11 dias atrás
+// PJe do TJDFT/TRF1 tem o andamento no mesmo dia; o portal do TJMT fica 5 a 11 dias corridos atrás (até ~8 úteis)
 // (10 processos com publicação em 02/12: o andamento mais recente era de 27/11 ou antes).
+// Dias úteis entre as datas (sem sábado e domingo): andamento de sexta lido na segunda = 1 dia,
+// não 3 — senão toda segunda-feira vira "atenção". Feriados não entram (margem da tolerância).
+function diasUteisEntre(de, ate) {
+  let d = Date.parse(de.slice(0, 10) + 'T12:00:00Z'), n = 0;
+  const fim = Date.parse(ate.slice(0, 10) + 'T12:00:00Z');
+  while (d < fim) { d += 86400000; const s = new Date(d).getUTCDay(); if (s !== 0 && s !== 6) n++; }
+  return n;
+}
+
 async function fonteTribunal(fonte, sigla, indice, filtro, toleranciaDias = 2) {
   await medir(fonte, async () => {
     const lista = await candidatos(sigla, filtro);
@@ -100,7 +114,7 @@ async function fonteTribunal(fonte, sigla, indice, filtro, toleranciaDias = 2) {
       if (!p || !p.movimentos.length) continue;
       lidos++;
       const maisRecente = p.movimentos[0].data.slice(0, 10);
-      const atraso = Math.round((Date.parse(c.publicadoEm) - Date.parse(maisRecente)) / 86400000);
+      const atraso = diasUteisEntre(maisRecente, c.publicadoEm);
       if (!melhor || atraso < melhor.atraso) melhor = { atraso, maisRecente, publicadoEm: c.publicadoEm, total: p.movimentos.length };
       if (atraso <= toleranciaDias) break;
     }
@@ -108,14 +122,14 @@ async function fonteTribunal(fonte, sigla, indice, filtro, toleranciaDias = 2) {
     const txt = `${lidos} processo(s) lido(s); andamento mais recente ${melhor.maisRecente} para publicação de ${melhor.publicadoEm} no DJEN`;
     return melhor.atraso <= toleranciaDias
       ? { nivel: 'ok', detalhe: txt }
-      : { nivel: 'atencao', detalhe: `${txt} — ${melhor.atraso} dia(s) de atraso (normal até ${toleranciaDias})` };
+      : { nivel: 'atencao', detalhe: `${txt} — ${melhor.atraso} dia(s) útil(eis) de atraso (normal até ${toleranciaDias})` };
   });
 }
 
 await fonteTribunal('PJe TJDFT 1º grau', 'TJDFT', 'api_publica_tjdft', n => !/\.0000$/.test(n));
 await fonteTribunal('PJe TJDFT 2º grau', 'TJDFT', 'api_publica_tjdft', n => /\.0000$/.test(n));
 await fonteTribunal('PJe TRF1 1º grau',  'TRF1',  'api_publica_trf1',  n => !/\.0000$/.test(n));
-await fonteTribunal('TJMT',              'TJMT',  'api_publica_tjmt',  () => true, 14);
+await fonteTribunal('TJMT',              'TJMT',  'api_publica_tjmt',  () => true, 10);
 
 // STF: não publica no DJEN (tem DJe próprio), então não dá pra tirar um processo recente
 // de lá. Usa uma ação pública histórica e encerrada (ADI 4277, julgada em 2011) só para
