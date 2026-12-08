@@ -1688,7 +1688,7 @@ const NOME_CRON = {
   'datajud-manual': 'DataJud (botão do painel)',
   'datajud-manual-usuario': 'DataJud (um advogado)',
   'teste-fontes': 'Teste das fontes',
-  pje: 'Andamentos (PJe/TJMT/STF)',
+  pje: 'Andamentos (PJe/TJMT/STF/TJSP)',
 };
 
 function renderExecucoes(d) {

@@ -16,6 +16,7 @@ import { mascararCpf } from '../../lib/fonte-comum.js';
 import { dataPjeParaIso } from '../../lib/fonte-pje.js';
 import { dataTjmtParaIso } from '../../lib/fonte-tjmt.js';
 import { lerAndamentosStf } from '../../lib/fonte-stf.js';
+import { lerAndamentosEsaj, cursorSeguinteEsaj } from '../../lib/fonte-esaj.js';
 
 const RAIZ = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const dia = n => new Date(Date.now() - n * 86400000).toISOString().slice(0, 10);   // n dias atrás
@@ -116,6 +117,24 @@ test('rotina: publicações do PJe sim, "Publicação" do DataJud sem DJEN ao la
   assert.equal(movRotina({ nome: 'Publicação' }, []), false);
 });
 
+// Nomes reais do e-SAJ (simulação de 07/12/2026): rotina × aviso
+const ESAJ_ROTINA = ['Certidão de Publicação Expedida — Relação: 2034/2026 Data da Publicação: 04/12/2026',
+  'Remetido ao DJE — Relação: 2034/2026 Teor do ato: Manifeste-se a autora', 'Documento Juntado',
+  'Expedido Termo — Termo de Juntada - Automática', 'Expedido Certidão', 'Mensagem Eletrônica (e-mail) Juntada',
+  'Certidão de Remessa da Intimação Para o Portal Eletrônico Expedida', 'Certidão de Cartório Expedida — Certidão - Genérica',
+  'Suspensão do Prazo — Prazo referente ao usuário foi alterado para 04/05/2028 devido à alteração da tabela de feriados',
+  'Certidão de Não Consulta ao Teor da Informação - Contagem de Prazo do Ato - Expedida', 'Pedido de Habilitação Juntado — Nº Protocolo: X',
+  'Embargos de Declaração Juntados — Nº Protocolo: X', 'Contrarrazões Juntada'];
+const ESAJ_AVISA = ['Expedido Termo — Vistos. 1. Nos termos do artigo 1042, mantenho o quanto decidido. 2. Subam os autos.',
+  'Proferidas Outras Decisões não Especificadas — Vistos. Defiro o levantamento', 'Ato Ordinatório - Intimação - Portal',
+  'Trânsito em Julgado às partes - com Baixa', 'Processo encaminhado para o STJ (Expedido Certidão)', 'Laudo Pericial Juntado',
+  'Agravo de Instrumento - Acórdão e Demais Peças Juntados - Com Trânsito em Julgado', 'Audiência de Instrução e Julgamento — Data: 27/04/2027'];
+
+test('rotina: nomes do e-SAJ (cartório é rotina; decisão, laudo, intimação pelo portal avisam)', () => {
+  for (const nome of ESAJ_ROTINA) assert.equal(movRotina({ nome, _fonte: 'pje' }), true, `devia ser rotina: ${nome}`);
+  for (const nome of ESAJ_AVISA) assert.equal(movRotina({ nome, _fonte: 'pje' }), false, `devia avisar: ${nome}`);
+});
+
 test('CPF mascarado; número de processo intacto', () => {
   assert.equal(mascararCpf('Deferido o pedido de FULANO - CPF: 045.835.866-55 (EXEQUENTE).'),
                'Deferido o pedido de FULANO - CPF: ***.835.866-** (EXEQUENTE).');
@@ -161,6 +180,51 @@ test('STF só com data: o DataJud não re-avisa o que a fonte direta já trouxe'
   assert.equal(r2.novos.length, 1);
 });
 
+test('e-SAJ TJSP: lê os dois graus, entidades, complemento que muda e cursor (estrutura de 07/12/2026)', () => {
+  const g1 = `<tr class="fundoClaro containerMovimentacao" style=""> <td class="dataMovimentacao" width="120"> 04/12/2026 </td>
+    <td width="20" aria-hidden="true"> </td> <td class="descricaoMovimentacao" style="padding-bottom: 5px"> Petição Juntada <br />
+    <span style="font-style: italic;"> N&ordm; Protocolo: WJMJ.26.41405910-2 Tipo da Peti&ccedil;&atilde;o: Peti&ccedil;&otilde;es Diversas </span> </td> </tr>
+    <input type="hidden" id="cursorMovimentacoesPaginado" value="ABC_1" />`;
+  const g2 = `<tbody id="tabelaMovimentacoesAjax"><tr class="fundoClaro movimentacaoProcesso" style=""> <td width="120" class="dataMovimentacaoProcesso"> 22/11/2026 </td>
+    <td width="20"> <a class="linkMovVincProc" href="#?cdDocumento=44"><img src="x.gif"/></a> </td>
+    <td style="vertical-align: top" class="descricaoMovimentacaoProcesso"> <a class="linkMovVincProc" href="#?cdDocumento=44"> Expedido Certidão </a> <br/>
+    <span style="font-style: italic;">Prazo Expirado - Intima&ccedil;&atilde;o de Portal Eletr&ocirc;nico</span> </td> </tr>
+    <tr id="metaPaginaMovimentacoes" data-tem-mais-paginas="false" data-cursor="XYZ"></tr></tbody>`;
+  assert.deepEqual(lerAndamentosEsaj(g1), [{ nome: 'Petição Juntada — Nº Protocolo: WJMJ.26.41405910-2 Tipo da Petição: Petições Diversas', data: '2026-12-04T00:00:00' }]);
+  // situação da intimação muda depois ("Aguardando..." → "Prazo Expirado"): fica só o título
+  assert.deepEqual(lerAndamentosEsaj(g2), [{ nome: 'Expedido Certidão', data: '2026-11-22T00:00:00' }]);
+  assert.equal(cursorSeguinteEsaj(g1), 'ABC_1');
+  assert.equal(cursorSeguinteEsaj(g2), null);
+  assert.equal(cursorSeguinteEsaj('<tr id="trCursorMovimentacoes" data-cursor="P3" style="display: none;">'), 'P3');
+  assert.equal(cursorSeguinteEsaj('<a id="linkMaisRecolherMovimentacoes" href="javascript:" data-cursor="P2">'), 'P2');
+  assert.equal(cursorSeguinteEsaj('<tr id="metaPaginaMovimentacoes" data-tem-mais-paginas="true" data-cursor="P4">'), 'P4');
+});
+
+test('e-SAJ só com data: não repete dia já coberto pelo DataJud; avisa o mesmo dia só uma vez', () => {
+  // DataJud do TJSP parado: último andamento salvo há 34 dias, com hora
+  const esaj = [
+    { nome: 'Petição Juntada — Nº Protocolo: X1', data: `${dia(2)}T00:00:00` },
+    { nome: 'Remetido ao DJE — Relação: 2034/2026', data: `${dia(5)}T00:00:00` },
+    { nome: 'Certidão de Publicação Expedida', data: `${dia(34)}T00:00:00` },   // dia já coberto pelo DataJud
+    { nome: 'Juntada de Petição', data: `${dia(40)}T00:00:00` },                // idem, outro nome
+  ];
+  const r = montarNovidadesPje(proc, esaj, undefined, { soData: true });
+  assert.equal(r.ineditos, 2, 'regravou dia que o DataJud já cobre');
+  assert.equal(r.novos.length, 2);
+  // sem soData o histórico do DataJud voltaria repetido
+  assert.equal(montarNovidadesPje(proc, esaj).ineditos, 4);
+
+  // rodada seguinte: mesmo dia do último do e-SAJ, andamento que ainda não existia → é novidade
+  const depois = { ...proc, movimentos_recentes: r.upd.movimentos_recentes };
+  const r2 = montarNovidadesPje(depois, [{ nome: 'Decisão — Vistos. Defiro.', data: `${dia(2)}T00:00:00` }, ...esaj], undefined, { soData: true });
+  assert.equal(r2.ineditos, 1);
+  assert.equal(r2.novos.length, 1);
+  // e rodar de novo sem nada novo não grava
+  const r3 = montarNovidadesPje({ ...proc, movimentos_recentes: r2.upd.movimentos_recentes },
+    [{ nome: 'Decisão — Vistos. Defiro.', data: `${dia(2)}T00:00:00` }, ...esaj], undefined, { soData: true });
+  assert.equal(r3.upd, null);
+});
+
 test('navegador faz o mesmo que o servidor (_atualizacaoDatajud, _movRotina)', () => {
   const linhas = fs.readFileSync(path.join(RAIZ, 'js', 'dashboard.js'), 'utf8').split(/\r?\n/);
   const ini = re => linhas.findIndex(l => re.test(l));
@@ -187,6 +251,8 @@ test('navegador faz o mesmo que o servidor (_atualizacaoDatajud, _movRotina)', (
   assert.ok(nomes.includes('Decisão') && !nomes.includes('Deferido o pedido de FULANO'), 'navegador deixou duplicata');
   assert.ok(nomes.includes('DJEN — Intimação'), 'navegador apagou o DJEN');
   assert.equal(_movRotina({ nome: 'Disponibilizado no DJ Eletrônico em 19/11/2026', _fonte: 'pje' }), true);
+  for (const nome of ESAJ_ROTINA) assert.equal(_movRotina({ nome, _fonte: 'pje' }), true, `navegador: devia ser rotina: ${nome}`);
+  for (const nome of ESAJ_AVISA) assert.equal(_movRotina({ nome, _fonte: 'pje' }), false, `navegador: devia avisar: ${nome}`);
 
   // STF só com data: o navegador também não re-avisa
   const rStf = _atualizacaoDatajud({ movimentos_recentes: [

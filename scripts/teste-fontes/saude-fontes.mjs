@@ -48,6 +48,10 @@ async function candidatos(sigla, filtro = () => true, max = 4) {
   return [...vistos].slice(0, max).map(([numero, publicadoEm]) => ({ numero, publicadoEm }));
 }
 
+// .env dos workers (se houver): carregado já aqui porque o teste do TJSP lê a base.
+const envPath = [path.join(PASTA, '..', 'worker-djen', '.env'), path.join(PASTA, '..', 'worker-pje', '.env')].find(p => fs.existsSync(p));
+if (envPath) for (const [k, v] of Object.entries(parseEnv(fs.readFileSync(envPath, 'utf8').replace(/^﻿/, '')))) if (v) process.env[k] = v;
+
 const resultados = [];
 function registrar(fonte, nivel, detalhe, ms) {
   resultados.push({ fonte, nivel, detalhe, ms });
@@ -55,12 +59,12 @@ function registrar(fonte, nivel, detalhe, ms) {
   console.log(`${icone} ${fonte.padEnd(22)} ${String(ms ?? '').padStart(6)}ms  ${detalhe}`);
 }
 
-async function medir(fonte, fn) {
+async function medir(fonte, fn, lentoMs = LENTO_MS) {
   const t0 = Date.now();
   try {
     const { nivel, detalhe } = await fn();
     const ms = Date.now() - t0;
-    registrar(fonte, nivel === 'ok' && ms > LENTO_MS ? 'atencao' : nivel, ms > LENTO_MS ? `${detalhe} (lento)` : detalhe, ms);
+    registrar(fonte, nivel === 'ok' && ms > lentoMs ? 'atencao' : nivel, ms > lentoMs ? `${detalhe} (lento)` : detalhe, ms);
   } catch (e) {
     registrar(fonte, 'falha', String(e.message || e).slice(0, 200), Date.now() - t0);
   }
@@ -130,6 +134,44 @@ await fonteTribunal('PJe TJDFT 1º grau', 'TJDFT', 'api_publica_tjdft', n => !/\
 await fonteTribunal('PJe TJDFT 2º grau', 'TJDFT', 'api_publica_tjdft', n => /\.0000$/.test(n));
 await fonteTribunal('PJe TRF1 1º grau',  'TRF1',  'api_publica_trf1',  n => !/\.0000$/.test(n));
 await fonteTribunal('TJMT',              'TJMT',  'api_publica_tjmt',  () => true, 10);
+// e-SAJ do TJSP: não dá para usar o DJEN — o processo migrado ao eproc mantém o número e
+// segue publicando lá, então os números recentes do DJEN quase nunca estão ativos no e-SAJ
+// (medido em 07/12/2026). Usa os processos do TJSP da própria base (precisa do .env), os mais
+// ativos no e-SAJ primeiro, e confere: responde, lê o formato, e o andamento mais recente
+// entre eles é recente. Número começado em 4 nasceu no eproc (não está no e-SAJ).
+// 2º grau anda mais devagar (relator, pauta): tolerância maior. Tempo: vários processos com
+// pausa de propósito entre as requisições — "lento" só acima de 60s.
+async function esajTjsp(fonte, segundoGrau, toleranciaDias) {
+  await medir(fonte, async () => {
+    if (!process.env.SUPABASE_SERVICE_KEY) return { nivel: 'atencao', detalhe: 'sem o .env dos workers não dá para escolher processos do TJSP para testar' };
+    const { createClient } = await import('@supabase/supabase-js');
+    const { ehMovDJEN, ehMovPJe, parsarData } = await import('../../lib/sync-comum.js');
+    const sb = createClient('https://ctsjhsdblallguftycqs.supabase.co', process.env.SUPABASE_SERVICE_KEY);
+    const { data, error } = await sb.from('processos').select('numero, movimentos_recentes')
+      .eq('datajud_index', 'api_publica_tjsp').neq('status', 'Arquivado').limit(1000);
+    if (error) throw new Error(`base: ${error.message}`);
+    const ultimo = (p, f) => (p.movimentos_recentes || []).filter(f).map(m => String(parsarData(m.data) || '').slice(0, 10)).sort().pop() || '';
+    const lista = [...new Map((data || [])
+      .filter(p => /\.0000$/.test(p.numero) === segundoGrau && !/^4/.test(p.numero))
+      .map(p => [p.numero, `${ultimo(p, ehMovPJe)}|${ultimo(p, m => !ehMovDJEN(m))}`])).entries()]
+      .sort((a, b) => b[1].localeCompare(a[1])).slice(0, 6).map(([numero]) => numero);
+    if (!lista.length) return { nivel: 'atencao', detalhe: 'nenhum processo do TJSP na base para testar' };
+    let lidos = 0, maisRecente = '';
+    for (const numero of lista) {
+      const p = await buscarProcessoPje(numero, 'api_publica_tjsp');
+      if (!p || p.migrado || !p.movimentos.length) continue;   // sigiloso, não existe ou migrado
+      lidos++;
+      if (p.movimentos[0].data.slice(0, 10) > maisRecente) maisRecente = p.movimentos[0].data.slice(0, 10);
+      if (diasUteisEntre(maisRecente, diaBR(0)) <= 2) break;
+    }
+    if (!lidos) return { nivel: 'atencao', detalhe: `os ${lista.length} processo(s) testado(s) são sigilosos, não existem ou migraram ao eproc` };
+    const atraso = diasUteisEntre(maisRecente, diaBR(0));
+    const txt = `${lidos} processo(s) lido(s); andamento mais recente ${maisRecente}`;
+    return atraso <= toleranciaDias ? { nivel: 'ok', detalhe: txt } : { nivel: 'atencao', detalhe: `${txt} — ${atraso} dia(s) útil(eis) sem andamento nos mais ativos (normal até ${toleranciaDias})` };
+  }, 60000);
+}
+await esajTjsp('e-SAJ TJSP 1º grau', false, 5);
+await esajTjsp('e-SAJ TJSP 2º grau', true, 10);
 
 // STF: não publica no DJEN (tem DJe próprio), então não dá pra tirar um processo recente
 // de lá. Usa uma ação pública histórica e encerrada (ADI 4277, julgada em 2011) só para
@@ -148,11 +190,9 @@ const atencao = resultados.filter(r => r.nivel === 'atencao');
 console.log(`\n${resultados.length} fonte(s): ${resultados.length - falhas.length - atencao.length} ok, ${atencao.length} com atenção, ${falhas.length} com falha.`);
 
 if (ALERTAR) {
-  const envPath = [path.join(PASTA, '..', 'worker-djen', '.env'), path.join(PASTA, '..', 'worker-pje', '.env')].find(p => fs.existsSync(p));
   if (!envPath) {
     console.log('(--alertar: sem .env dos workers — nada registrado nem enviado)');
   } else {
-    for (const [k, v] of Object.entries(parseEnv(fs.readFileSync(envPath, 'utf8').replace(/^﻿/, '')))) if (v) process.env[k] = v;
     delete process.env.VERCEL; delete process.env.CRON_SECRET;
     process.env.VERCEL_REGION = 'worker-local';
     const { createClient } = await import('@supabase/supabase-js');

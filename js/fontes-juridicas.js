@@ -95,11 +95,11 @@ window.FONTES_JURIDICAS = [
     grupo: 'Tribunais — consulta pública (worker local)',
     nome: 'e-SAJ',
     traz: 'Andamentos e dados do processo (1º e 2º grau)',
-    cobertura: 'TJSP, TJAL, TJAM, TJCE, TJMS e outros',
+    cobertura: 'TJSP (worker pronto), TJAL, TJAM, TJCE, TJMS e outros',
     acesso: 'Consulta pública em páginas HTML',
-    status: 'avaliar', prioridade: 3,
-    onde: null,
-    proximo: 'Testado 02/12/2026: sem captcha no TJSP, mas o TJSP migrou os processos para o eproc (e-SAJ congelado); TJAL/TJAC/TJAM com variações. Baixo retorno hoje.',
+    status: 'worker-pronto', prioridade: 2,
+    onde: 'lib/fonte-esaj.js · scripts/worker-pje (TJSP 1º e 2º grau, só com ESAJ_TJSP=1 no .env)',
+    proximo: '07/12/2026: TJSP sem captcha, 1º e 2º grau, andamentos paginados de 5 em 5 (só com data, sem hora). Cobre os processos que ainda tramitam no e-SAJ — os migrados ao eproc param no aviso de migração e ficam com o DataJud; segredo de justiça pede senha e fica de fora. Falta a 1ª gravação em --silencioso. TJAL/TJAC/TJAM com variações — baixo retorno.',
     url: 'https://esaj.tjsp.jus.br/cpopg/open.do',
   },
   {
@@ -250,7 +250,7 @@ window.TRIBUNAIS_ESTADUAIS = [
   { sigla: 'TJRR',  uf: 'RR', indice: 'api_publica_tjrr',  sistema: 'Projudi', status: 'avaliar', confirmar: true, obs: 'Testado 03/12/2026: endereço padrão da consulta pública do Projudi não existe (404, leva ao login) — achar o endereço atual' },
   { sigla: 'TJSC',  uf: 'SC', indice: 'api_publica_tjsc',  sistema: 'eproc',  status: 'precisa-acesso', obs: 'Testado 02/12/2026: consulta pública do eproc com captcha — via oficial (login do advogado no eproc/MNI)' },
   { sigla: 'TJSE',  uf: 'SE', indice: 'api_publica_tjse',  sistema: 'Sistema próprio / PJe', status: 'precisa-acesso', obs: 'Testado 03/12/2026: consulta do portal (tjnet) com captcha — via oficial' },
-  { sigla: 'TJSP',  uf: 'SP', indice: 'api_publica_tjsp',  sistema: 'eproc (migrando do e-SAJ desde 2026)', status: 'precisa-acesso', obs: 'Testado 02/12/2026: o e-SAJ abre sem captcha (andamentos em carregarMovimentacoesAjax.do), mas os processos foram migrados para o eproc ("Remetidos os autos em razão de migração para outro sistema") e lá param de atualizar. 07/12/2026: o eproc tem consulta pública sem login (eproc-consulta.tjsp.jus.br, "Consulta Unificada"), mas ela derruba a conexão de acesso automático — não contornar. Logado, o advogado vê "Relação de Processos" e "Últimas movimentações" (só os processos dele; login com usuário/senha + 2FA ou certificado digital). Integração oficial (MNI, Res. TJSP 963/2025) prevista para órgãos públicos — perguntar ao TJSP se atende escritórios' },
+  { sigla: 'TJSP',  uf: 'SP', indice: 'api_publica_tjsp',  sistema: 'eproc (migrando do e-SAJ desde 2026)', status: 'worker-pronto', obs: '07/12/2026: worker do e-SAJ pronto (lib/fonte-esaj.js, 1º e 2º grau) para os processos que ainda tramitam lá — boa parte do acervo; falta a 1ª gravação em --silencioso. Os migrados ("Remetidos os autos em razão de migração para outro sistema") param no e-SAJ e ficam com o DataJud. Eproc: o eproc tem consulta pública sem login (eproc-consulta.tjsp.jus.br, "Consulta Unificada"), mas ela derruba a conexão de acesso automático — não contornar. Logado, o advogado vê "Relação de Processos" e "Últimas movimentações" (só os processos dele; login com usuário/senha + 2FA ou certificado digital). Integração oficial (MNI, Res. TJSP 963/2025) prevista para órgãos públicos — perguntar ao TJSP se atende escritórios' },
   { sigla: 'TJTO',  uf: 'TO', indice: 'api_publica_tjto',  sistema: 'eproc',  status: 'avaliar', obs: 'Testado 03/12/2026: endereço padrão do eproc não respondeu (404) — achar o endereço atual; nos outros tribunais o eproc tem captcha' },
 ];
 

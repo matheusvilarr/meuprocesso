@@ -26,7 +26,7 @@ const RAIZ  = path.resolve(PASTA, '..', '..');
 const LOG   = path.join(PASTA, 'worker-pje.log');
 const TRAVA = path.join(PASTA, '.rodando');
 const SUPA_URL        = 'https://ctsjhsdblallguftycqs.supabase.co';
-const ORCAMENTO_MS    = 25 * 60 * 1000;   // por execução
+const ORCAMENTO_PADRAO_MS = 40 * 60 * 1000;   // por execução (rodada normal do TJSP: poucas páginas por processo)
 const PAUSA_MS        = 400;              // entre processos — não sobrecarregar o tribunal
 const FALHAS_PARAR    = 5;                // falhas seguidas = PJe fora do ar: para a rodada
 const PAGINAS_PRIMEIRA = 7;               // 1ª vez num processo: até ~100 andamentos
@@ -57,7 +57,14 @@ if (!process.env.SUPABASE_SERVICE_KEY) {
   log('ERRO: SUPABASE_SERVICE_KEY vazia no .env.');
   process.exit(1);
 }
-const GRAVAR = process.argv.includes('--gravar') || process.env.PJE_GRAVAR === '1';
+// --simular vale mais que o PJE_GRAVAR=1 do .env (para testar fonte nova sem gravar).
+const GRAVAR = !process.argv.includes('--simular') && (process.argv.includes('--gravar') || process.env.PJE_GRAVAR === '1');
+// --so=TJSP,TJDFT: roda só esses tribunais (inclui os ainda não liberados no .env).
+// --minutos=N: tempo máximo desta execução (a 1ª passada do TJSP pagina o histórico todo — ~60 min).
+const ORCAMENTO_MS = (Number(process.argv.find(a => a.startsWith('--minutos='))?.slice(10)) || 0) * 60000 || ORCAMENTO_PADRAO_MS;
+// --ver: uma linha por processo na tela (só na tela, não no log) — para acompanhar uma rodada aberta à mão.
+const VER = process.argv.includes('--ver');
+const SO = (process.argv.find(a => a.startsWith('--so='))?.slice(5) || '').toUpperCase().split(',').filter(Boolean);
 // --silencioso: grava os andamentos no histórico sem "Novo" e sem e-mail. Usado uma vez,
 // para pôr em dia o atraso da pane do DataJud (decisão de 07/12/2026: o advogado não
 // recebe semanas de andamento de uma vez; dali em diante só avisa o que for posterior).
@@ -74,11 +81,17 @@ let codigoSaida = 0;
 try {
   // libs do projeto só depois do .env carregado (leem process.env)
   const { TRIBUNAIS_PJE, buscarProcessoPje, apiPjeDoNumero } = await importar('lib/fonte-pje.js');
-  const { montarNovidadesPje, silenciarNovidadesPje, gravarComNovidades, ehMovPJe, chaveMov, tituloProcesso, CLASSES_STF,
+  const { montarNovidadesPje, silenciarNovidadesPje, gravarComNovidades, ehMovPJe, ehMovDJEN, parsarData, chaveMov, tituloProcesso, CLASSES_STF,
           abrirExecucao, fecharExecucao, alertarAdmins } = await importar('lib/sync-comum.js');
 
   const admin   = createClient(SUPA_URL, process.env.SUPABASE_SERVICE_KEY);
-  const indices = Object.keys(TRIBUNAIS_PJE);
+  // Fonte nova (liberarCom) só entra liberada no .env ou pedida em --so=.
+  const indices = Object.keys(TRIBUNAIS_PJE).filter(i => {
+    const t = TRIBUNAIS_PJE[i];
+    if (SO.length) return SO.includes(t.sigla);
+    return !t.liberarCom || process.env[t.liberarCom] === '1';
+  });
+  if (!indices.length) throw new Error(`Nenhum tribunal para rodar (--so=${SO.join(',')})`);
   const inicio  = Date.now();
   log(`Iniciando — modo ${GRAVAR ? 'GRAVAÇÃO' : 'SIMULAÇÃO (nada é gravado)'}${SILENCIOSO ? ' SILENCIOSA (sem "Novo" e sem e-mail)' : ''} — tribunais: ${indices.map(i => TRIBUNAIS_PJE[i].sigla).join(', ')}`);
 
@@ -109,34 +122,68 @@ try {
       if (p.datajud_index !== 'api_publica_stf') processos.push({ ...p, _indiceFonte: 'api_publica_stf', _marcaVerificado: false });
     }
   }
-  log(`${processos.length} consulta(s) na fila.`);
+  // Intercala os tribunais (1 de cada por vez): o TJSP, mais lento e com centenas de
+  // processos, não pode gastar o tempo da rodada antes dos outros.
+  const porFonte = new Map();
+  for (const p of processos) porFonte.set(p._indiceFonte, [...(porFonte.get(p._indiceFonte) || []), p]);
+  const fila = [];
+  for (let i = 0; fila.length < processos.length; i++) for (const l of porFonte.values()) if (l[i]) fila.push(l[i]);
+  log(`${fila.length} consulta(s) na fila.`);
 
   const execId = GRAVAR ? await abrirExecucao(admin, 'pje') : null;
-  const t = { semFonte: 0, consultados: 0, comInedito: 0, ineditos: 0, novos: 0, importantes: 0, naoEncontrados: 0, falhas: 0, gravados: 0 };
+  const t = { semFonte: 0, consultados: 0, comInedito: 0, ineditos: 0, novos: 0, importantes: 0, naoEncontrados: 0, migrados: 0, falhas: 0, gravados: 0 };
   const relatorio = [];
-  let falhasSeguidas = 0, parou = null;
+  // Falhas contadas por tribunal: o que cair (ou pedir captcha) sai da rodada e os
+  // outros seguem — com a fila intercalada, uma contagem única nunca chegaria a 5.
+  const falhasSeguidas = {}, fontesFora = new Map();
+  let parou = null;
   const agora = () => new Date().toISOString();
 
-  for (const proc of processos) {
+  // Progresso no log a cada 50 processos (o resumo só sai no fim; a rodada do TJSP leva ~30 min).
+  let vistos = 0;
+  const progresso = () => {
+    const min = Math.round((Date.now() - inicio) / 60000);
+    if (VER) console.log('');
+    log(`Progresso: ${vistos}/${fila.length} — ${t.consultados} consultado(s), ${t.comInedito} com andamento inédito, ` +
+      `${t.naoEncontrados} não encontrado(s), ${t.falhas} falha(s) — ${min} min`);
+  };
+
+  const ver = (proc, msg) => {
+    if (VER) console.log(`  [${vistos}/${fila.length}] ${TRIBUNAIS_PJE[proc._indiceFonte].sigla} ${proc.numero}: ${msg}`);
+  };
+
+  for (const proc of fila) {
+    if (vistos && vistos % 50 === 0) progresso();
+    vistos++;
     if (Date.now() - inicio > ORCAMENTO_MS) { parou = 'tempo'; break; }
     // Grau sem fonte (ex.: 2º grau do TRF1, atrás do Cloudflare): fica com o DataJud.
     if (!apiPjeDoNumero(proc.numero, proc._indiceFonte)) { t.semFonte++; continue; }
+    if (fontesFora.has(proc._indiceFonte)) continue;
+    const pausa = TRIBUNAIS_PJE[proc._indiceFonte].pausaMs ?? PAUSA_MS;
     try {
       const pjeSalvos = (proc.movimentos_recentes || []).filter(ehMovPJe);
-      let p = await buscarProcessoPje(proc.numero, proc._indiceFonte, { paginas: pjeSalvos.length ? 1 : PAGINAS_PRIMEIRA });
+      // e-SAJ pagina de 5 em 5: para ao passar do último dia já salvo.
+      const ate = (proc.movimentos_recentes || []).filter(m => !ehMovDJEN(m))
+        .map(m => String(parsarData(m.data) || '').slice(0, 10)).filter(Boolean).sort().pop() || null;
+      let p = await buscarProcessoPje(proc.numero, proc._indiceFonte, { paginas: pjeSalvos.length ? 1 : PAGINAS_PRIMEIRA, ate });
       t.consultados++;
-      falhasSeguidas = 0;
+      falhasSeguidas[proc._indiceFonte] = 0;
       // Não achou, ou achou sem nenhum andamento visível (processo sigiloso, recém-
       // distribuído): não marca como verificado — "verificado sem dado" foi o que
       // escondeu a pane do DataJud. Fica com as outras fontes.
-      if (!p || !p.movimentos.length) { t.naoEncontrados++; await dormir(PAUSA_MS); continue; }
+      if (!p || !p.movimentos.length) { t.naoEncontrados++; ver(proc, 'não encontrado (sigiloso, nasceu no eproc ou sem andamento)'); await dormir(pausa); continue; }
       // Muita coisa nova desde a última passada (nenhum dos 15 mais recentes conhecido): busca mais.
       const conhecidas = new Set(pjeSalvos.map(chaveMov));
       if (pjeSalvos.length && p.movimentos.length && p.movimentos.every(m => !conhecidas.has(chaveMov(m)))) {
-        p = await buscarProcessoPje(proc.numero, proc._indiceFonte, { paginas: PAGINAS_PRIMEIRA }) || p;
+        p = await buscarProcessoPje(proc.numero, proc._indiceFonte, { paginas: PAGINAS_PRIMEIRA, ate }) || p;
       }
+      // Migrado do e-SAJ para o eproc do TJSP: grava o que o e-SAJ tem (inclusive o
+      // aviso de migração), mas não marca verificado — dali em diante só o DataJud.
+      if (p.migrado) t.migrados++;
+      const marcaVerificado = proc._marcaVerificado && !p.migrado;
+      const opcoes = { soData: !!p.soData };
 
-      const r = montarNovidadesPje(proc, p.movimentos);
+      const r = montarNovidadesPje(proc, p.movimentos, undefined, opcoes);
       const completar = (proc.nome && proc.nome === proc.numero && p.classe)
         ? { nome: tituloProcesso(p.classe), classe: tituloProcesso(p.classe) } : {};
       if (r.ineditos) {
@@ -147,33 +194,41 @@ try {
       }
 
       if (GRAVAR) {
-        const verificado = proc._marcaVerificado
+        const verificado = marcaVerificado
           ? { ultima_verificacao: agora(), sync_ultima_tentativa: agora(), sync_falhas: 0, sync_ultimo_erro: null, ...completar }
           : { ...completar };
         if (r.upd) {
           // Relê o processo na hora e monta de novo (não desfaz um "lido" — ver gravarComNovidades).
           const g = await gravarComNovidades(admin, proc.id, fresco => {
-            let m = montarNovidadesPje({ ...proc, ...fresco }, p.movimentos);
+            let m = montarNovidadesPje({ ...proc, ...fresco }, p.movimentos, undefined, opcoes);
             if (SILENCIOSO) m = silenciarNovidadesPje(m);
             const upd = { ...(m.upd || {}), ...verificado };
             return { ...m, upd: Object.keys(upd).length ? upd : null };
           });
           if (g.gravado) t.gravados++;
+          ver(proc, `${r.ineditos} andamento(s) novo(s) no histórico${SILENCIOSO ? ' (silencioso)' : `, ${r.importantes.length} com aviso`}${p.migrado ? ' — migrado ao eproc' : ''}${g.gravado ? ' ✔ gravado' : ''}`);
         } else if (Object.keys(verificado).length) {
           // Sem andamento inédito: só marca a verificação (consulta só ao STF não marca nada).
           const { error } = await admin.from('processos').update(verificado).eq('id', proc.id);
           if (error) throw new Error(`Falha ao gravar: ${error.message}`);
+          ver(proc, `nada novo${p.migrado ? ' — migrado ao eproc' : ''}`);
         }
-      }
+      } else ver(proc, (r.ineditos ? `${r.ineditos} andamento(s) novo(s), ${r.importantes.length} com aviso (simulação)` : 'nada novo') + (p.migrado ? ' — migrado ao eproc' : ''));
     } catch (e) {
       t.falhas++;
       relatorio.push(`${proc.numero}: ERRO — ${String(e.message || e).slice(0, 200)}`);
-      if (++falhasSeguidas >= FALHAS_PARAR) { parou = `PJe falhou ${FALHAS_PARAR} vezes seguidas: ${e.message}`; break; }
+      ver(proc, `ERRO — ${String(e.message || e).slice(0, 120)}`);
+      // Site pediu captcha / verificação de robô: o tribunal sai da rodada na hora, sem insistir.
+      const sigla = TRIBUNAIS_PJE[proc._indiceFonte].sigla;
+      falhasSeguidas[proc._indiceFonte] = (falhasSeguidas[proc._indiceFonte] || 0) + 1;
+      if (e.parar) fontesFora.set(proc._indiceFonte, `${sigla}: ${e.message}`);
+      else if (falhasSeguidas[proc._indiceFonte] >= FALHAS_PARAR) fontesFora.set(proc._indiceFonte, `${sigla} falhou ${FALHAS_PARAR} vezes seguidas: ${e.message}`);
     }
-    await dormir(PAUSA_MS);
+    await dormir(pausa);
   }
+  if (fontesFora.size) parou = [...fontesFora.values()].join(' | ') + (parou === 'tempo' ? ' (e acabou o tempo da rodada)' : '');
 
-  const resumo = `${t.consultados} consultado(s)${t.semFonte ? ` (+${t.semFonte} em grau sem fonte PJe, ficam com o DataJud)` : ''}, ${t.naoEncontrados} não encontrado(s) no PJe, ${t.comInedito} com andamento inédito ` +
+  const resumo = `${t.consultados} consultado(s)${t.semFonte ? ` (+${t.semFonte} em grau sem fonte PJe, ficam com o DataJud)` : ''}, ${t.naoEncontrados} não encontrado(s) no PJe${t.migrados ? `, ${t.migrados} migrado(s) ao eproc` : ''}, ${t.comInedito} com andamento inédito ` +
     (SILENCIOSO
       ? `(${t.ineditos} andamento(s) no histórico; sem o silencioso seriam ${t.novos} novidade(s), ${t.importantes} com aviso), ${t.falhas} falha(s)`
       : `(${t.ineditos} andamento(s), ${t.novos} novidade(s), ${t.importantes} com aviso), ${t.falhas} falha(s)`) +
@@ -193,7 +248,7 @@ try {
     });
     if (parou && parou !== 'tempo') {
       await alertarAdmins(admin, 'pje', 'PJe (consulta pública) sem responder',
-        `O worker do PJe parou: ${parou}. Os andamentos dos processos do ${indices.map(i => TRIBUNAIS_PJE[i].sigla).join(', ')} não foram atualizados nesta rodada.`);
+        `O worker do PJe parou de consultar: ${parou}. Os andamentos desse(s) tribunal(is) não foram atualizados nesta rodada (os demais seguiram normalmente).`);
     }
     // Andamento importante: e-mail na hora (mesmo disparo do worker do DJEN).
     if (t.importantes && !SILENCIOSO && process.env.STJ_FILA_SECRET) {

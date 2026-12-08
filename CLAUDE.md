@@ -356,7 +356,8 @@ Teste rápido das APIs do CNJ a partir do computador local (sem Vercel): `script
   no DJEN e confere se responde, formato, frescor e tempo; registra no histórico de execuções
   (`teste-fontes`) e avisa os admins por e-mail quando uma fonte falha.
 - **Worker novo = fonte nova em `saude-fontes.mjs`** (com o atraso normal dela) e teste em `regras.test.mjs`.
-- Painel admin: aba Execuções mostra "Teste das fontes" e "Andamentos (PJe/TJMT/STF)" com resumo por fonte;
+- TJSP no teste diário: candidatos da própria base (os do DJEN quase sempre já migraram ao eproc).
+- Painel admin: aba Execuções mostra "Teste das fontes" e "Andamentos (PJe/TJMT/STF/TJSP)" com resumo por fonte;
   a Saúde do sistema avisa "Teste das fontes ainda não agendado", "Teste das fontes parado" (>36h — o
   computador do escritório desligado), "Fonte de dados com falha no último teste" e "Worker de andamentos parado".
 
@@ -369,6 +370,10 @@ STF — o portal acha pelo número de origem); consultar só o STF **não** marc
 (ele continua na fila do DataJud do tribunal de origem). Andamento do STF só tem data: o DataJud só avisa o que
 for de dia posterior ao último andamento vindo da fonte direta (`montarNovidadesDatajud`).
 Processo que a fonte não acha, ou acha sem nenhum andamento, **não** é marcado como verificado.
+TJSP pelo e-SAJ (`lib/fonte-esaj.js`, 1º e 2º grau, HTML aberto): andamento só com data (`soData` em
+`montarNovidadesPje` — dia já coberto pelo DataJud não entra), migrado ao eproc grava mas **não** marca verificado,
+segredo de justiça fica de fora, captcha tira o TJSP da rodada na hora (nunca contornar). Só roda com `ESAJ_TJSP=1`
+no `.env` ou `--so=TJSP` (`liberarCom` em `TRIBUNAIS_PJE`). Falhas contadas por tribunal; a fila intercala os tribunais.
 O site de consulta é um app Angular que lê uma API JSON aberta — endereço em `/assets/env.js` do
 site; rotas `/v1/processos?numeroProcesso=`, `/v1/processos/{id}/movimentacoes?page=N` (15 por página).
 Cliente em `lib/fonte-pje.js` (`TRIBUNAIS_PJE` — outro tribunal em PJe = acrescentar o endereço).

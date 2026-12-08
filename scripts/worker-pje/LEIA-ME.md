@@ -7,6 +7,18 @@ processos que subiram ao STF e têm o número de lá registrado; esses não são
 continuarem na fila do DataJud do tribunal de origem). Outros tribunais em PJe entram em `lib/fonte-pje.js`
 (`TRIBUNAIS_PJE`), conferindo o endereço da API no `/assets/env.js` do site de consulta de cada um.
 
+**TJSP (e-SAJ, `lib/fonte-esaj.js`)** — 1º e 2º grau, pela consulta pública aberta do e-SAJ (sem login, sem
+captcha). Detalhes que mudam a gravação:
+- Andamento **só com data** (sem hora): entra marcado `soData` e o dia já coberto pelo DataJud salvo não
+  entra de novo (seria o mesmo histórico com outro nome).
+- Processo **migrado para o eproc** (último andamento "Remetidos os autos em razão de migração para outro
+  sistema"): grava o que o e-SAJ tem, mas **não** marca como verificado — dali em diante é o DataJud.
+- **Segredo de justiça** (o site pede senha) e número que nasceu no eproc (começa com 4): "não encontrado".
+- O e-SAJ é mais lento e pagina de 5 em 5: 1s entre requisições e 1,5s entre processos; a fila intercala os
+  tribunais para o TJSP não gastar a rodada sozinho. Se o site pedir captcha, o TJSP sai da rodada na hora
+  (nunca contornar) e os admins recebem o alerta.
+- **Só roda com `ESAJ_TJSP=1` no `.env`** (fonte nova: a 1ª gravação é feita à mão, ver abaixo).
+
 **Por quê:** na pane de nov/2026 o DataJud ficou semanas sem dados novos. A consulta pública do PJe
 tem uma API aberta (a mesma que o site usa), sem captcha nem login, que respondia em ~0,2s com
 andamentos do dia anterior.
@@ -40,6 +52,12 @@ andamentos do dia anterior.
 processos, 2.435 andamentos): `node worker.mjs --gravar --silencioso`. Grava só o histórico, sem "Novo"
 e sem e-mail; as rodadas seguintes avisam apenas o que for posterior ao último andamento salvo. Não é
 para o uso diário.
+
+**Opções:** `--ver` (uma linha por processo na tela, para acompanhar), `--minutos=N` (tempo máximo; padrão 40), `--simular` (não grava, mesmo com `PJE_GRAVAR=1`) e `--so=TJSP` (só esses tribunais —
+inclui fonte ainda não liberada no `.env`). Ligar o TJSP:
+1. `node worker.mjs --simular --so=TJSP` e conferir o `simulacao-AAAA-MM-DD.txt`;
+2. `node worker.mjs --gravar --silencioso --so=TJSP --minutos=90` (põe o atraso em dia sem avisar ninguém; a 1ª passada pagina o histórico e passa dos 40 min padrão);
+3. acrescentar `ESAJ_TJSP=1` no `.env` — a partir daí entra nas rodadas agendadas.
 
 ## Agendar
 

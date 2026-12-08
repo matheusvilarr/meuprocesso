@@ -1019,7 +1019,7 @@ async function acaoSaude(req, res, admin) {
     `${ultimoTesteFontes.erro}. Detalhe de cada fonte na aba Execuções.`, { tipo: 'aba', aba: 'execucoes', label: 'Ver execuções' });
   const hPje = horasDesde(ultimoWorkerPje);
   if (hPje !== null && hPje > 36) add('atencao', 'Worker de andamentos parado',
-    `O worker do PJe/TJMT/STF não roda há ${Math.round(hPje)}h — computador do escritório desligado ou tarefa agendada removida.`);
+    `O worker de andamentos (PJe/TJMT/STF/TJSP) não roda há ${Math.round(hPje)}h — computador do escritório desligado ou tarefa agendada removida.`);
 
   const djenHorasSemConcluir = djen.ultimaConclusao ? (agora - new Date(djen.ultimaConclusao)) / 3600000 : null;
   if (djenHorasSemConcluir === null || djenHorasSemConcluir > 24) add('critico', 'DJEN parado',
