@@ -4580,6 +4580,55 @@ function _chaveMov(m) {
   return `${dia}|${(m?.nome || '').trim()}`;
 }
 
+// Mesma regra do servidor (lib/sync-comum.js → mesclarHistorico) — mudar nas
+// duas. Soma ao histórico salvo sem apagar DJEN nem PJe/e-SAJ; o DataJud que
+// chegou substitui o salvo, e chegou vazio = fica o salvo. Ordem por data, 100.
+function _mesclarHistorico(salvos, recebidos) {
+  salvos = salvos || []; recebidos = recebidos || [];
+  const doDatajud    = m => !_ehMovDJEN(m) && !_ehMovPJe(m);
+  const datajudSalvo = salvos.filter(doDatajud);
+  const datajudNovo  = recebidos.filter(doDatajud);
+  const chegada      = new Map(datajudSalvo.filter(m => m._detectadoEm).map(m => [_chaveMov(m), m._detectadoEm]));
+  const datajud      = datajudNovo.length
+    ? datajudNovo.map(m => !m._detectadoEm && chegada.has(_chaveMov(m)) ? { ...m, _detectadoEm: chegada.get(_chaveMov(m)) } : m)
+    : datajudSalvo;
+
+  const djen = salvos.filter(_ehMovDJEN);
+  for (const m of recebidos.filter(_ehMovDJEN)) if (!djen.some(s => _mesmoMovDJEN(s, m))) djen.push(m);
+
+  const pjeSalvos = salvos.filter(_ehMovPJe);
+  const chavesPje = new Set(pjeSalvos.map(_chaveMov));
+  const pje = [...pjeSalvos, ...recebidos.filter(m => _ehMovPJe(m) && !chavesPje.has(_chaveMov(m)))];
+  const minutosDatajud = new Set(datajud.flatMap(_minutosEquivalentes));
+
+  const ordem = m => _chaveMov(m).split('|')[0];
+  return [...datajud, ...djen, ...pje.filter(m => !_minutosEquivalentes(m).some(k => minutosDatajud.has(k)))]
+    .sort((a, b) => ordem(b) > ordem(a) ? 1 : ordem(b) < ordem(a) ? -1 : 0)
+    .slice(0, 100);
+}
+
+// Publicação do DJEN salva pela tela (mesma ideia de _djenAtualizarProcesso no
+// servidor): entra na posição da data dela, não no topo — senão uma antiga virava
+// a "última movimentação"; mais antiga que as 100 guardadas não grava (cairia
+// fora na hora); "Novo"/e-mail só se for de até 7 dias (fuso de Brasília) — a
+// antiga entra no histórico em silêncio.
+function _montarPublicacaoDJEN(fresco, novoMov, agora = Date.now()) {
+  const salvos = fresco.movimentos_recentes || [];
+  if (salvos.some(m => _ehMovDJEN(m) && _mesmoMovDJEN(m, novoMov))) return { upd: null, duplicado: true };
+  const movimentos = _mesclarHistorico(salvos, [novoMov]);
+  if (!movimentos.includes(novoMov)) return { upd: null, foraDoLimite: true };
+  const dia    = String(novoMov.data || '').slice(0, 10);
+  const limite = new Date(agora - 3 * 3600000 - 7 * 86400000).toISOString().slice(0, 10);
+  if (!(dia >= limite)) return { upd: { movimentos_recentes: movimentos }, avisou: false };
+  const pendentes = fresco.notificacao_pendente ? (fresco.novos_movimentos || []) : [];
+  return { upd: {
+    movimentos_recentes:  movimentos,
+    notificacao_pendente: true,
+    email_pendente:       true,
+    novos_movimentos:     [novoMov, ...pendentes],
+  }, avisou: true };
+}
+
 // ── NOVIDADES: IMPORTANTE × ROTINA ───────────────────────────────────────────
 // Mesma lista do servidor (lib/sync-comum.js → movRotina) — mudar nos dois.
 // Rotina de cartório (petição juntada, remessa, conclusão...) fica no histórico
@@ -8544,11 +8593,13 @@ async function _importarComMerge(d) {
     .maybeSingle();
 
   if (existente) {
-    // Mescla: atualiza dados do tribunal, preserva dados do advogado
-    const novasMovs = movs.length ? movs : (existente.movimentos_recentes || []);
+    // Mescla: atualiza dados do tribunal, preserva dados do advogado. O
+    // histórico é somado (_mesclarHistorico), nunca trocado: antes a lista que
+    // chegou substituía a salva e sumiam as publicações do DJEN e os andamentos
+    // do PJe/e-SAJ. O hash representa só o DataJud — sem DataJud novo, fica o salvo.
+    const movsDatajud = movs.filter(m => !_ehMovDJEN(m) && !_ehMovPJe(m));
     const updates = {
-      movimentos_recentes:  novasMovs,
-      movimentos_hash:      novasMovs.length ? novasMovs.slice(0, 6).map(m => m.data + m.nome).join('|') : null,
+      ...(movsDatajud.length ? { movimentos_hash: movsDatajud.slice(0, 6).map(m => m.data + m.nome).join('|') } : {}),
       ultima_verificacao:   new Date().toISOString(),
       notificacao_pendente: false, // merge manual nunca gera notificação
       email_pendente:       false,
@@ -8565,8 +8616,12 @@ async function _importarComMerge(d) {
     if (d.grau)            updates.grau            = d.grau;
     if (d.nivelSigilo != null) updates.nivel_sigilo = d.nivelSigilo;
 
-    const { error } = await _supabase.from('processos').update(updates).eq('id', existente.id);
-    if (error) return { status: 'erro', error };
+    // Relê o histórico na hora de gravar: o robô pode ter salvo uma publicação
+    // entre a leitura acima e aqui.
+    const r = await _gravarComNovidades(existente.id, fresco => ({
+      upd: { ...updates, movimentos_recentes: _mesclarHistorico(fresco.movimentos_recentes, movs) },
+    }));
+    if (r.erro || !r.gravado) return { status: 'erro', error: r.erro || { message: 'Não gravou.' } };
     return { status: 'mesclado' };
   }
 
@@ -9374,19 +9429,14 @@ async function _salvarMovimentoDJe(doc, proc) {
     _url:   doc.link || null,
   };
 
-  let duplicado = false;
+  let duplicado = false, foraDoLimite = false;
   const r = await _gravarComNovidades(proc.id, fresco => {
-    const existentes = fresco.movimentos_recentes || [];
-    if (existentes.some(m => _ehMovDJEN(m) && _mesmoMovDJEN(m, novoMov))) { duplicado = true; return null; }
-    const pendentes = fresco.notificacao_pendente ? (fresco.novos_movimentos || []) : [];
-    return { upd: {
-      movimentos_recentes:  [novoMov, ...existentes].slice(0, 100),
-      notificacao_pendente: true,
-      email_pendente:       true,
-      novos_movimentos:     [novoMov, ...pendentes],
-    } };
+    const m = _montarPublicacaoDJEN(fresco, novoMov);
+    duplicado = m.duplicado; foraDoLimite = m.foraDoLimite;
+    return m;
   });
-  if (duplicado) return { status: 'duplicado' };
+  if (duplicado)    return { status: 'duplicado' };
+  if (foraDoLimite) return { status: 'antigo' };
   if (r.erro || !r.gravado) return { status: 'erro', error: r.erro || { message: 'Não gravou.' } };
 
   Object.assign(proc, r.upd);
@@ -9403,8 +9453,10 @@ async function salvarAtualizacaoDJe(docIndex, processoId, btn) {
 
   const resultado = await _salvarMovimentoDJe(doc, proc);
 
-  if (resultado.status === 'duplicado') {
-    showToast('Esta publicação já foi salva neste processo.');
+  if (resultado.status === 'duplicado' || resultado.status === 'antigo') {
+    showToast(resultado.status === 'antigo'
+      ? 'Publicação mais antiga que as 100 movimentações guardadas deste processo — não entra no histórico.'
+      : 'Esta publicação já foi salva neste processo.');
     btn.disabled  = false;
     btn.innerHTML = '<i class="ti ti-check"></i> Salvar como atualização';
     return;
@@ -9450,22 +9502,18 @@ async function importarProcessoDJe(docIndex) {
     .maybeSingle();
 
   if (existente) {
-    let jaSalvo = false;
+    let jaSalvo = false, antiga = false;
     // movimentos_hash e ultima_verificacao ficam como estão: representam só o DataJud
     const r = await _gravarComNovidades(existente.id, fresco => {
-      const movsAtuais = fresco.movimentos_recentes || [];
-      if (movsAtuais.some(m => _ehMovDJEN(m) && _mesmoMovDJEN(m, novoMov))) { jaSalvo = true; return null; }
-      const pendentes = fresco.notificacao_pendente ? (fresco.novos_movimentos || []) : [];
-      return { upd: {
-        movimentos_recentes:  [novoMov, ...movsAtuais].slice(0, 100),
-        notificacao_pendente: true,
-        email_pendente:       true,
-        novos_movimentos:     [novoMov, ...pendentes],
-      } };
+      const m = _montarPublicacaoDJEN(fresco, novoMov);
+      jaSalvo = !!m.duplicado; antiga = !!m.foraDoLimite;
+      return m;
     });
-    if (jaSalvo) {
-      if (btn) btn.innerHTML = '<i class="ti ti-check"></i> Já estava salvo';
-      showToast(`Processo ${numero} já cadastrado e com esta publicação na timeline.`);
+    if (jaSalvo || antiga) {
+      if (btn) btn.innerHTML = '<i class="ti ti-check"></i> Já cadastrado';
+      showToast(antiga
+        ? `Processo ${numero} já cadastrado — esta publicação é mais antiga que as 100 movimentações guardadas.`
+        : `Processo ${numero} já cadastrado e com esta publicação na timeline.`);
       return;
     }
     const error = r.erro || (r.gravado ? null : { message: 'Não gravou.' });

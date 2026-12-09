@@ -24,7 +24,7 @@ import {
   normalizarNumeroCNJ, tituloProcesso, detectarArea, limparLogsAntigos,
   abrirExecucao, fecharExecucao, enviarEmail, cabecalho, rodape, btnDashboard,
   inferirTratamento, usuariosComAcesso, enviarAvisoReativacao, normalizarNumeroSuperior,
-  montarNovidadesDatajud, gravarComNovidades, alertarAdmins, areaParaCorrigir,
+  montarNovidadesDatajud, gravarComNovidades, alertarAdmins, areaParaCorrigir, mesclarHistorico,
 } from '../../lib/sync-comum.js';
 
 const SUPA_URL         = 'https://ctsjhsdblallguftycqs.supabase.co';
@@ -730,10 +730,11 @@ async function rodarFilaStj(admin, res) {
       let nomeExibicao = existente?.apelido || existente?.nome || d.classe || numero;
       let clienteNovo  = null;
       if (existente) {
-        const novasMovs = d.movimentos.length ? d.movimentos : (existente.movimentos_recentes || []);
+        // Histórico somado, nunca trocado (mesclarHistorico): antes a lista do
+        // DataJud substituía a salva e sumiam as publicações do DJEN e os
+        // andamentos do PJe/e-SAJ. Hash = só o DataJud; sem DataJud, fica o salvo.
         const updates = {
-          movimentos_recentes:      novasMovs,
-          movimentos_hash:          novasMovs.length ? novasMovs.slice(0, 6).map(m => m.data + m.nome).join('|') : null,
+          ...(d.movimentos.length ? { movimentos_hash: d.movimentos.slice(0, 6).map(m => m.data + m.nome).join('|') } : {}),
           ultima_verificacao:       new Date().toISOString(),
           numero_registro_superior: existente.numero_registro_superior || registroSuperior,
           historico_numeros:        historicoAtualizado,
@@ -752,8 +753,11 @@ async function rodarFilaStj(admin, res) {
         if (!existente.data_ajuizamento && d.dataAjuizamento) updates.data_ajuizamento = d.dataAjuizamento;
         if (d._datajudIndex)   updates.datajud_index    = d._datajudIndex;
 
-        const { error } = await admin.from('processos').update(updates).eq('id', existente.id);
-        if (error) throw new Error(error.message);
+        // Relê o histórico na hora de gravar (o DJEN pode ter gravado no meio).
+        const g = await gravarComNovidades(admin, existente.id, fresco => ({
+          upd: { ...updates, movimentos_recentes: mesclarHistorico(fresco.movimentos_recentes, d.movimentos) },
+        }));
+        if (!g.gravado) throw new Error(`Processo ${existente.id} não encontrado ao gravar`);
         processoId = existente.id;
 
         // Regra do Matheus (15/10/2026): o que o advogado escreveu nunca é

@@ -11,7 +11,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { montarNovidadesPje, montarNovidadesDatajud, movRotina, silenciarNovidadesPje } from '../../lib/sync-comum.js';
+import { montarNovidadesPje, montarNovidadesDatajud, movRotina, silenciarNovidadesPje, mesclarHistorico } from '../../lib/sync-comum.js';
 import { mascararCpf } from '../../lib/fonte-comum.js';
 import { dataPjeParaIso } from '../../lib/fonte-pje.js';
 import { dataTjmtParaIso } from '../../lib/fonte-tjmt.js';
@@ -263,4 +263,80 @@ test('navegador faz o mesmo que o servidor (_atualizacaoDatajud, _movRotina)', (
     { nome: 'Juntada de Certidão', data: `${dia(34)}T15:05:01` },
   ] });
   assert.equal(rStf.novos.length, 0, 'navegador re-avisou andamento que veio pelo STF');
+});
+
+// ── Reimportação e publicação do DJEN salva pela tela (avaliação de 08/12/2026) ──
+let _funcoesNav;
+function funcoesDoNavegador() {
+  if (_funcoesNav) return _funcoesNav;
+  const linhas = fs.readFileSync(path.join(RAIZ, 'js', 'dashboard.js'), 'utf8').split(/\r?\n/);
+  const ini = re => linhas.findIndex(l => re.test(l));
+  const a = ini(/^function _ehMovDJEN\(/), r = ini(/^function _movRotina\(/);
+  const b = linhas.findIndex((l, j) => j > r && l === '}');
+  return _funcoesNav = new Function('_corrigirMojibake', '_tituloProcesso',
+    linhas.slice(a, b + 1).join('\n') + '; return { _mesclarHistorico, _montarPublicacaoDJEN };')(s => s, s => s);
+}
+const historicoMisto = [
+  { nome: 'Juntada de Certidão',   data: `${dia(34)}T15:05:01.000Z`, _detectadoEm: dia(34) },
+  { nome: 'Conclusos para decisão', data: `${dia(40)}T10:00:00.000Z` },
+  { nome: 'DJEN — Intimação',       data: `${dia(5)}T00:00:00`, _fonte: 'djen', _url: 'https://x/1' },
+  { nome: 'Deferido o pedido',      data: `${dia(6)}T14:00:00`, _fonte: 'pje' },
+  { nome: 'Remetidos os autos',     data: `${dia(2)}T00:00:00`, _fonte: 'pje' },   // e-SAJ, só data
+];
+
+test('reimportação: soma ao histórico, não apaga DJEN nem PJe/e-SAJ', () => {
+  for (const [nome, mesclar] of [['servidor', mesclarHistorico], ['navegador', funcoesDoNavegador()._mesclarHistorico]]) {
+    const r = mesclar(historicoMisto, [
+      { nome: 'Decisão',             data: `${dia(6)}T14:00:00.000Z` },   // = PJe "Deferido", mesmo minuto
+      { nome: 'Juntada de Certidão', data: `${dia(34)}T15:05:01.000Z` },
+    ]);
+    const nomes = r.map(m => m.nome);
+    assert.ok(nomes.includes('DJEN — Intimação'), `${nome}: apagou o DJEN`);
+    assert.ok(nomes.includes('Remetidos os autos'), `${nome}: apagou o e-SAJ`);
+    assert.ok(nomes.includes('Decisão') && !nomes.includes('Deferido o pedido'), `${nome}: deixou duplicata do PJe`);
+    assert.ok(!nomes.includes('Conclusos para decisão'), `${nome}: DataJud que chegou devia substituir o salvo`);
+    assert.equal(r.find(m => m.nome === 'Juntada de Certidão')._detectadoEm, dia(34), `${nome}: perdeu a data de chegada`);
+    assert.deepEqual(nomes, ['Remetidos os autos', 'DJEN — Intimação', 'Decisão', 'Juntada de Certidão'], `${nome}: fora de ordem`);
+  }
+});
+
+test('reimportação: resposta vazia não apaga; publicação do DJEN repetida não duplica; 100 no máximo', () => {
+  for (const [nome, mesclar] of [['servidor', mesclarHistorico], ['navegador', funcoesDoNavegador()._mesclarHistorico]]) {
+    assert.equal(mesclar(historicoMisto, []).length, historicoMisto.length, `${nome}: resposta vazia apagou`);
+    assert.equal(mesclar(historicoMisto, null).length, historicoMisto.length, `${nome}: resposta nula apagou`);
+    const comDjen = mesclar(historicoMisto, [{ nome: 'DJEN — Intimação · Decisão', data: `${dia(5)}T00:00:00`, _fonte: 'djen', _url: 'https://x/1' }]);
+    assert.equal(comDjen.filter(m => m._fonte === 'djen').length, 1, `${nome}: duplicou a publicação`);
+    const muitos = Array.from({ length: 120 }, (_, i) => ({ nome: `A${i}`, data: `${dia(i + 1)}T10:00:00.000Z` }));
+    assert.equal(mesclar(historicoMisto, muitos).length, 100, `${nome}: passou de 100`);
+  }
+  // navegador = servidor num caso com formatos de data diferentes
+  const { _mesclarHistorico } = funcoesDoNavegador();
+  const recebidos = [{ nome: 'X', data: '20261101103000' }, { nome: 'Y', data: '2026-11-03T09:00:00.000Z' }, { nome: 'DJEN — Edital', data: '2026-11-02', _fonte: 'djen' }];
+  assert.deepEqual(_mesclarHistorico(historicoMisto, recebidos), mesclarHistorico(historicoMisto, recebidos));
+});
+
+test('DJEN salvo pela tela: entra na data dele, antiga não avisa, fora dos 100 não grava', () => {
+  const { _montarPublicacaoDJEN } = funcoesDoNavegador();
+  const fresco = { movimentos_recentes: historicoMisto, notificacao_pendente: false, novos_movimentos: null };
+
+  const recente = { nome: 'DJEN — Intimação · Sentença', data: `${dia(1)}T00:00:00`, _fonte: 'djen', _url: 'https://x/2' };
+  const r1 = _montarPublicacaoDJEN(fresco, recente);
+  assert.equal(r1.upd.notificacao_pendente, true, 'publicação recente devia avisar');
+  assert.equal(r1.upd.movimentos_recentes[0], recente);
+
+  const antiga = { nome: 'DJEN — Intimação · Despacho', data: `${dia(20)}T00:00:00`, _fonte: 'djen', _url: 'https://x/3' };
+  const r2 = _montarPublicacaoDJEN(fresco, antiga);
+  assert.equal(r2.upd.notificacao_pendente, undefined, 'publicação de 20 dias não devia acender "Novo"');
+  assert.equal(r2.upd.email_pendente, undefined, 'publicação de 20 dias não devia mandar e-mail');
+  const ordem = r2.upd.movimentos_recentes.map(m => m.nome);
+  assert.ok(ordem.indexOf(antiga.nome) > ordem.indexOf('DJEN — Intimação'), 'publicação antiga foi para o topo');
+  assert.ok(ordem.indexOf(antiga.nome) < ordem.indexOf('Juntada de Certidão'), 'publicação antiga fora de ordem');
+
+  assert.equal(_montarPublicacaoDJEN(fresco, { ...historicoMisto[2] }).duplicado, true);
+
+  const cheio = { movimentos_recentes: Array.from({ length: 100 }, (_, i) => ({ nome: `A${i}`, data: `${dia(i + 1)}T10:00:00.000Z` })) };
+  const muitoAntiga = { nome: 'DJEN — Edital', data: `${dia(400)}T00:00:00`, _fonte: 'djen', _url: 'https://x/4' };
+  const r3 = _montarPublicacaoDJEN(cheio, muitoAntiga);
+  assert.equal(r3.upd, null, 'gravou publicação que cai fora dos 100');
+  assert.equal(r3.foraDoLimite, true);
 });

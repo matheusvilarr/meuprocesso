@@ -497,6 +497,10 @@ const result = await _importarComMerge(d);
 // Preserva: apelido, cliente, notas_manuais do usuário
 // Atualiza: movimentos_recentes, tribunal, orgao_julgador, classe
 ```
+O histórico é **somado**, nunca trocado: `_mesclarHistorico` (navegador) = `mesclarHistorico`
+(`lib/sync-comum.js`, usado também pela fila STJ) — mantém DJEN e PJe/e-SAJ, ordena por data, 100 no
+máximo. Mudar nas duas. Publicação do DJEN salva pela tela passa por `_montarPublicacaoDJEN` (entra na
+data dela, fora dos 100 não grava, "Novo"/e-mail só até 7 dias).
 
 ---
 
