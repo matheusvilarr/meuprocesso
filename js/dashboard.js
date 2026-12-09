@@ -4580,6 +4580,24 @@ function _chaveMov(m) {
   return `${dia}|${(m?.nome || '').trim()}`;
 }
 
+// Mesma regra do servidor (lib/sync-comum.js → manterMaisNovosQueResposta):
+// cópia ANTIGA vinda do DataJud em pane não apaga andamento salvo mais novo.
+function _manterMaisNovosQueResposta(salvosDatajud, resposta) {
+  const quando = m => _chaveMov(m).split('|')[0];
+  const topo = (resposta || []).map(quando).sort().pop() || '';
+  if (!topo) return resposta || [];
+  const maisNovos = (salvosDatajud || []).filter(m => quando(m) > topo);
+  return maisNovos.length ? [...maisNovos, ...resposta] : resposta;
+}
+
+// Mesma regra do servidor (pendentesNoHistorico): novidade não lida que saiu
+// do histórico não é levada adiante.
+function _pendentesNoHistorico(proc, movimentos) {
+  if (!proc?.notificacao_pendente) return [];
+  const ficam = new Set((movimentos || []).map(_chaveMov));
+  return (proc.novos_movimentos || []).filter(m => ficam.has(_chaveMov(m)));
+}
+
 // Mesma regra do servidor (lib/sync-comum.js → mesclarHistorico) — mudar nas
 // duas. Soma ao histórico salvo sem apagar DJEN nem PJe/e-SAJ; o DataJud que
 // chegou substitui o salvo, e chegou vazio = fica o salvo. Ordem por data, 100.
@@ -4590,7 +4608,7 @@ function _mesclarHistorico(salvos, recebidos) {
   const datajudNovo  = recebidos.filter(doDatajud);
   const chegada      = new Map(datajudSalvo.filter(m => m._detectadoEm).map(m => [_chaveMov(m), m._detectadoEm]));
   const datajud      = datajudNovo.length
-    ? datajudNovo.map(m => !m._detectadoEm && chegada.has(_chaveMov(m)) ? { ...m, _detectadoEm: chegada.get(_chaveMov(m)) } : m)
+    ? _manterMaisNovosQueResposta(datajudSalvo, datajudNovo.map(m => !m._detectadoEm && chegada.has(_chaveMov(m)) ? { ...m, _detectadoEm: chegada.get(_chaveMov(m)) } : m))
     : datajudSalvo;
 
   const djen = salvos.filter(_ehMovDJEN);
@@ -4620,7 +4638,7 @@ function _montarPublicacaoDJEN(fresco, novoMov, agora = Date.now()) {
   const dia    = String(novoMov.data || '').slice(0, 10);
   const limite = new Date(agora - 3 * 3600000 - 7 * 86400000).toISOString().slice(0, 10);
   if (!(dia >= limite)) return { upd: { movimentos_recentes: movimentos }, avisou: false };
-  const pendentes = fresco.notificacao_pendente ? (fresco.novos_movimentos || []) : [];
+  const pendentes = _pendentesNoHistorico(fresco, movimentos);
   return { upd: {
     movimentos_recentes:  movimentos,
     notificacao_pendente: true,
@@ -4789,6 +4807,8 @@ function _atualizacaoDatajud(proc, resultado) {
   // Mesma trava do servidor (lib/sync-comum.js → montarNovidadesDatajud):
   // resposta sem movimentos não pode apagar o histórico já salvo.
   if (!movs.length && anteriores.length) movs = anteriores;
+  const movsDaResposta = movs;   // o hash é só do que o DataJud mandou
+  movs = _manterMaisNovosQueResposta(anteriores, movs);
   const conhecidas  = new Set(anteriores.map(_chaveMov));
   const chegada     = new Map(anteriores.filter(m => m._detectadoEm).map(m => [_chaveMov(m), m._detectadoEm]));
   const importadoEm = (proc.created_at || '').slice(0, 10);
@@ -4813,7 +4833,7 @@ function _atualizacaoDatajud(proc, resultado) {
   const agora = new Date().toISOString();
   const upd = {
     movimentos_recentes:   final,
-    movimentos_hash:       movs.slice(0, 6).map(m => m.data + m.nome).join('|'),
+    movimentos_hash:       movsDaResposta.slice(0, 6).map(m => m.data + m.nome).join('|'),
     ultima_verificacao:    agora,
     sync_ultima_tentativa: agora,
     sync_falhas:           0,
@@ -4823,7 +4843,7 @@ function _atualizacaoDatajud(proc, resultado) {
   // "Novo" e o e-mail; rotina entra em silêncio ou se junta ao que já estava pendente.
   const importantes = novos.filter(m => !_movRotina(m, final));
   if (importantes.length || (proc.notificacao_pendente && novos.length)) {
-    const pendentes = proc.notificacao_pendente ? (proc.novos_movimentos || []) : [];
+    const pendentes = _pendentesNoHistorico(proc, final);
     const chaves    = new Set(novos.map(_chaveMov));
     upd.novos_movimentos = [...novos, ...pendentes.filter(m => !chaves.has(_chaveMov(m)))];
     if (importantes.length) { upd.notificacao_pendente = true; upd.email_pendente = true; }

@@ -273,8 +273,10 @@ function funcoesDoNavegador() {
   const ini = re => linhas.findIndex(l => re.test(l));
   const a = ini(/^function _ehMovDJEN\(/), r = ini(/^function _movRotina\(/);
   const b = linhas.findIndex((l, j) => j > r && l === '}');
+  const c = ini(/^function _atualizacaoDatajud\(/), d = linhas.findIndex((l, j) => j > c && l === '}');
   return _funcoesNav = new Function('_corrigirMojibake', '_tituloProcesso',
-    linhas.slice(a, b + 1).join('\n') + '; return { _mesclarHistorico, _montarPublicacaoDJEN };')(s => s, s => s);
+    linhas.slice(a, b + 1).join('\n') + '\n' + linhas.slice(c, d + 1).join('\n')
+    + '; return { _mesclarHistorico, _montarPublicacaoDJEN, _atualizacaoDatajud };')(s => s, s => s);
 }
 const historicoMisto = [
   { nome: 'Juntada de Certidão',   data: `${dia(34)}T15:05:01.000Z`, _detectadoEm: dia(34) },
@@ -339,4 +341,71 @@ test('DJEN salvo pela tela: entra na data dele, antiga não avisa, fora dos 100 
   const r3 = _montarPublicacaoDJEN(cheio, muitoAntiga);
   assert.equal(r3.upd, null, 'gravou publicação que cai fora dos 100');
   assert.equal(r3.foraDoLimite, true);
+});
+
+// ── Itens 7, 8 e 9 da avaliação de 08/12/2026 ──
+// Caso real (TJMG): o DataJud em pane devolveu uma cópia que ia só até junho, e
+// os andamentos de outubro — ainda marcados "Novo" — sumiram do histórico.
+const tjmgSalvo = {
+  created_at: `${dia(300)}T00:00:00`, nome: 'X', numero: '1',
+  notificacao_pendente: true,
+  novos_movimentos: [{ nome: 'Ato ordinatório', data: `${dia(53)}T15:25:48.000Z`, _detectadoEm: dia(50) }],
+  movimentos_recentes: [
+    { nome: 'DJEN — Intimação · Despacho', data: `${dia(13)}T00:00:00`, _fonte: 'djen', _url: 'https://x/9' },
+    { nome: 'Ato ordinatório', data: `${dia(53)}T15:25:48.000Z`, _detectadoEm: dia(50) },
+    { nome: 'Petição',         data: `${dia(54)}T20:41:36.000Z` },
+    { nome: 'Conclusão',       data: `${dia(180)}T17:01:58.000Z` },
+  ],
+};
+const copiaAntiga = [{ nome: 'Conclusão', data: `${dia(180)}T17:01:58.000Z` }, { nome: 'Distribuído', data: `${dia(200)}T10:00:00.000Z` }];
+
+test('DataJud com cópia antiga não apaga andamento mais novo nem o "Novo" pendente (servidor, navegador, reimportação)', () => {
+  const s = montarNovidadesDatajud(tjmgSalvo, copiaAntiga);
+  const nav = funcoesDoNavegador()._atualizacaoDatajud(tjmgSalvo, { movimentos: copiaAntiga });
+  for (const [nome, movs] of [['servidor', s.upd.movimentos_recentes], ['navegador', nav.upd.movimentos_recentes],
+                              ['reimportação', mesclarHistorico(tjmgSalvo.movimentos_recentes, copiaAntiga)],
+                              ['reimportação navegador', funcoesDoNavegador()._mesclarHistorico(tjmgSalvo.movimentos_recentes, copiaAntiga)]]) {
+    const nomes = movs.map(m => m.nome);
+    assert.ok(nomes.includes('Ato ordinatório') && nomes.includes('Petição'), `${nome}: apagou andamento mais novo que a resposta`);
+    assert.ok(nomes.includes('Distribuído'), `${nome}: não somou o que veio`);
+    assert.equal(nomes.length, 5, `${nome}: duplicou ou perdeu andamento`);
+  }
+  assert.equal(s.novos.length, 0, 'servidor avisou de novo o que já estava salvo');
+  assert.equal(nav.novos.length, 0, 'navegador avisou de novo o que já estava salvo');
+  assert.equal(nav.upd.movimentos_hash, copiaAntiga.slice(0, 6).map(m => m.data + m.nome).join('|'), 'hash devia ser só da resposta');
+  // Resposta completa continua substituindo normalmente
+  const completa = montarNovidadesDatajud(tjmgSalvo, [{ nome: 'Ato ordinatório', data: `${dia(53)}T15:25:48.000Z` }, ...copiaAntiga]);
+  assert.ok(!completa.upd.movimentos_recentes.some(m => m.nome === 'Petição'), 'resposta completa devia substituir o DataJud salvo');
+});
+
+test('novidade não lida que saiu do histórico não é levada adiante (servidor e navegador)', () => {
+  const proc = { ...tjmgSalvo, novos_movimentos: [...tjmgSalvo.novos_movimentos, { nome: 'Sumiu', data: `${dia(400)}T10:00:00.000Z` }] };
+  const resposta = [{ nome: 'Sentença', data: `${dia(1)}T10:00:00.000Z` }, ...tjmgSalvo.movimentos_recentes.filter(m => !m._fonte)];
+  const s = montarNovidadesDatajud(proc, resposta);
+  const nav = funcoesDoNavegador()._atualizacaoDatajud(proc, { movimentos: resposta });
+  for (const [nome, r] of [['servidor', s], ['navegador', nav]]) {
+    const pend = r.upd.novos_movimentos.map(m => m.nome);
+    assert.deepEqual(pend, ['Sentença', 'Ato ordinatório'], `${nome}: novidades pendentes erradas`);
+  }
+  const djen = funcoesDoNavegador()._montarPublicacaoDJEN(proc, { nome: 'DJEN — Intimação · Sentença', data: `${dia(1)}T00:00:00`, _fonte: 'djen', _url: 'https://x/8' });
+  assert.ok(!djen.upd.novos_movimentos.some(m => m.nome === 'Sumiu'), 'DJEN pela tela levou adiante novidade fora do histórico');
+});
+
+test('e-SAJ: o mesmo evento repetido no dia conta pela quantidade, não pela chave', () => {
+  const juntada = { nome: 'Documento Juntado', data: `${dia(3)}T00:00:00`, _fonte: 'pje' };
+  const p = { movimentos_recentes: [juntada, { ...juntada }, { ...juntada }], created_at: `${dia(300)}T00:00:00`, notificacao_pendente: false };
+  const tres = [0, 1, 2].map(() => ({ nome: 'Documento Juntado', data: `${dia(3)}T00:00:00` }));
+  assert.equal(montarNovidadesPje(p, tres, undefined, { soData: true }).upd, null, 'regravou os 3 que já estavam salvos');
+  const r = montarNovidadesPje(p, [...tres, { nome: 'Documento Juntado', data: `${dia(3)}T00:00:00` }], undefined, { soData: true });
+  assert.equal(r.ineditos, 1, 'o 4º igual no mesmo dia devia entrar');
+  assert.equal(r.upd.movimentos_recentes.filter(m => m.nome === 'Documento Juntado').length, 4);
+});
+
+test('fonte direta com acento quebrado: grava corrigido e não duplica o que já estava salvo quebrado', () => {
+  const quebrado = 'HabilitaÃ§Ã£o de advogado';
+  const p = { movimentos_recentes: [{ nome: quebrado, data: `${dia(20)}T10:00:00`, _fonte: 'pje' }], created_at: `${dia(300)}T00:00:00`, notificacao_pendente: false };
+  assert.equal(montarNovidadesPje(p, [{ nome: quebrado, data: `${dia(20)}T10:00:00` }]).upd, null, 'duplicou o andamento salvo com acento quebrado');
+  assert.equal(montarNovidadesPje(p, [{ nome: 'Habilitação de advogado', data: `${dia(20)}T10:00:00` }]).upd, null, 'duplicou com o nome certo');
+  const r = montarNovidadesPje(p, [{ nome: 'ConclusÃ£o para decisÃ£o', data: `${dia(2)}T10:00:00` }]);
+  assert.ok(r.upd.movimentos_recentes.some(m => m.nome === 'Conclusão para decisão'), 'gravou com acento quebrado');
 });

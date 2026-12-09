@@ -383,7 +383,9 @@ Cliente em `lib/fonte-pje.js` (`TRIBUNAIS_PJE` — outro tribunal em PJe = acres
 - Regras em `montarNovidadesPje` (`lib/sync-comum.js`): andamentos marcados `_fonte: 'pje'`, somados sem
   apagar nada; mesmo horário de um andamento do DataJud = mesmo andamento (`minutosEquivalentes`, aceita
   ±3h de fuso); "Novo" só para o que é mais recente que o último andamento salvo; publicação do PJe é
-  rotina (o aviso vem do DJEN); CPF mascarado (`mascararCpf`).
+  rotina (o aviso vem do DJEN); CPF mascarado (`mascararCpf`); acento quebrado corrigido (`corrigirMojibake`,
+  comparando o salvo também corrigido); andamento igual no mesmo dia conta pela **quantidade** (o e-SAJ repete
+  "Documento juntado" no dia — um a mais é inédito).
 - `montarNovidadesDatajud` e `_atualizacaoDatajud` (navegador) **preservam** os andamentos do PJe e não
   re-avisam o que já veio por ele. Mudou um, mude os três.
 
@@ -414,6 +416,10 @@ do escritório. Motivo: a API do DJEN limita/bloqueia por IP e região, e a Verc
   (≤120/min, limite do CNJ) vale também para as retentativas.
 - Resposta sem movimentos **nunca** substitui as movimentações já salvas
   (`montarNovidadesDatajud` / `_atualizacaoDatajud`).
+- **Cópia antiga** do processo (em 08/12/2026 um TJMG voltou só até junho e sumiram os andamentos de
+  outubro): andamento salvo mais novo que tudo o que veio continua (`manterMaisNovosQueResposta` /
+  `_manterMaisNovosQueResposta`). Novidade não lida que saiu do histórico não é levada adiante
+  (`pendentesNoHistorico` / `_pendentesNoHistorico`). Mudar nas duas cópias.
 - DJEN: "Novo"/e-mail vale para publicação de até 7 dias **ou** posterior à última busca
   bem-sucedida daquela OAB (`ultimoSucessoOab`) — assim as intimações de uma pane não entram caladas.
 - **Admin fica sabendo na hora:** `alertarAdmins()` (`lib/sync-comum.js`) manda e-mail a cada admin quando
