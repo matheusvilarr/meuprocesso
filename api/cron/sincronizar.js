@@ -755,7 +755,7 @@ async function rodarFilaStj(admin, res) {
 
         // Relê o histórico na hora de gravar (o DJEN pode ter gravado no meio).
         const g = await gravarComNovidades(admin, existente.id, fresco => ({
-          upd: { ...updates, movimentos_recentes: mesclarHistorico(fresco.movimentos_recentes, d.movimentos) },
+          upd: { ...updates, movimentos_recentes: mesclarHistorico(fresco.movimentos_recentes, d.movimentos, numero) },
         }));
         if (!g.gravado) throw new Error(`Processo ${existente.id} não encontrado ao gravar`);
         processoId = existente.id;

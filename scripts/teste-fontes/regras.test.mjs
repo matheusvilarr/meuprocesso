@@ -11,7 +11,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { montarNovidadesPje, montarNovidadesDatajud, movRotina, silenciarNovidadesPje, mesclarHistorico } from '../../lib/sync-comum.js';
+import { montarNovidadesPje, montarNovidadesDatajud, movRotina, silenciarNovidadesPje, mesclarHistorico, tirarDiasDoEsaj } from '../../lib/sync-comum.js';
 import { mascararCpf } from '../../lib/fonte-comum.js';
 import { dataPjeParaIso } from '../../lib/fonte-pje.js';
 import { dataTjmtParaIso } from '../../lib/fonte-tjmt.js';
@@ -408,4 +408,46 @@ test('fonte direta com acento quebrado: grava corrigido e não duplica o que já
   assert.equal(montarNovidadesPje(p, [{ nome: 'Habilitação de advogado', data: `${dia(20)}T10:00:00` }]).upd, null, 'duplicou com o nome certo');
   const r = montarNovidadesPje(p, [{ nome: 'ConclusÃ£o para decisÃ£o', data: `${dia(2)}T10:00:00` }]);
   assert.ok(r.upd.movimentos_recentes.some(m => m.nome === 'Conclusão para decisão'), 'gravou com acento quebrado');
+});
+
+// ── Item 5 (decisão do Lucas, 08/12/2026): TJSP — no período do e-SAJ fica o e-SAJ ──
+const esaj = (n, nome) => ({ nome, data: `${dia(n)}T00:00:00`, _fonte: 'pje' });
+const dj   = (n, nome, h = '14:00:00') => ({ nome, data: `${dia(n)}T${h}.000Z` });
+
+test('TJSP só com e-SAJ: quando o DataJud volta, o período do e-SAJ não repete; o resto entra (servidor = navegador)', () => {
+  const proc = { numero: '1004428-91.2026.8.26.0100', created_at: `${dia(300)}T00:00:00`, nome: 'X', notificacao_pendente: false,
+    movimentos_recentes: [esaj(3, 'Remetido ao DJE'), esaj(20, 'Despacho Proferido'), esaj(60, 'Distribuído Livremente')] };
+  const resposta = [dj(1, 'Sentença'), dj(3, 'Publicação'), dj(20, 'Despacho'), dj(60, 'Distribuição'), dj(90, 'Petição')];
+  const s = montarNovidadesDatajud(proc, resposta);
+  const nav = funcoesDoNavegador()._atualizacaoDatajud(proc, { movimentos: resposta });
+  for (const [nome, r] of [['servidor', s], ['navegador', nav]]) {
+    const nomes = r.upd.movimentos_recentes.map(m => m.nome);
+    assert.deepEqual(nomes, ['Sentença', 'Remetido ao DJE', 'Despacho Proferido', 'Distribuído Livremente', 'Petição'], `${nome}: período do e-SAJ repetido ou perdido`);
+    assert.ok(r.novos.every(m => m.nome === 'Sentença'), `${nome}: avisou dia do período do e-SAJ`);
+  }
+  assert.deepEqual(s.novos.map(m => m.nome), ['Sentença'], 'servidor: aviso errado');
+  // 2ª rodada (DataJud já gravou "Sentença"; o e-SAJ trouxe mais um dia depois): nada muda, nada avisa
+  const depois = { ...proc, movimentos_recentes: [esaj(0, 'Conclusos'), ...s.upd.movimentos_recentes] };
+  const s2 = montarNovidadesDatajud(depois, resposta);
+  assert.equal(s2.novos.length, 0, 'avisou de novo');
+  assert.deepEqual(s2.upd.movimentos_recentes.map(m => m.nome), ['Conclusos', 'Sentença', 'Remetido ao DJE', 'Despacho Proferido', 'Distribuído Livremente', 'Petição'],
+    'o período cresceu e engoliu o dia que só o DataJud trouxe');
+});
+
+test('TJSP com DataJud antigo + e-SAJ da pane: só os dias do e-SAJ saem do DataJud; reimportação igual', () => {
+  const numero = '1510028-13.2020.8.26.0014';
+  const salvos = [esaj(5, 'Remetido ao DJE'), esaj(40, 'Certidão de Publicação Expedida'), dj(50, 'Juntada de Petição')];
+  const resposta = [dj(2, 'Decisão'), dj(30, 'Conclusão'), dj(45, 'Expedição de documento'), dj(50, 'Juntada de Petição')];
+  // O e-SAJ foi gravado a partir do último DataJud salvo (dia 50): o dia 45, sem e-SAJ, também é do período.
+  const esperado = ['Decisão', 'Remetido ao DJE', 'Certidão de Publicação Expedida', 'Juntada de Petição'];
+  const proc = { numero, created_at: `${dia(300)}T00:00:00`, nome: 'X', notificacao_pendente: false, movimentos_recentes: salvos };
+  assert.deepEqual(montarNovidadesDatajud(proc, resposta).upd.movimentos_recentes.map(m => m.nome), esperado);
+  assert.deepEqual(funcoesDoNavegador()._atualizacaoDatajud(proc, { movimentos: resposta }).upd.movimentos_recentes.map(m => m.nome), esperado);
+  assert.deepEqual(mesclarHistorico(salvos, resposta, numero).map(m => m.nome), esperado);
+  assert.deepEqual(funcoesDoNavegador()._mesclarHistorico(salvos, resposta, numero).map(m => m.nome), esperado);
+  // Outro tribunal: nada muda
+  assert.equal(tirarDiasDoEsaj('1000735-15.2026.8.13.0245', salvos, resposta).length, resposta.length);
+  // Resposta toda dentro do período do e-SAJ não apaga o DataJud salvo
+  assert.deepEqual(montarNovidadesDatajud(proc, [dj(30, 'Conclusão')]).upd.movimentos_recentes.map(m => m.nome),
+    ['Remetido ao DJE', 'Certidão de Publicação Expedida', 'Juntada de Petição']);
 });

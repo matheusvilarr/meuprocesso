@@ -4590,6 +4590,24 @@ function _manterMaisNovosQueResposta(salvosDatajud, resposta) {
   return maisNovos.length ? [...maisNovos, ...resposta] : resposta;
 }
 
+// Mesma regra do servidor (lib/sync-comum.js → tirarDiasDoEsaj) — mudar nas
+// duas. TJSP: no período que o e-SAJ já cobriu, fica o e-SAJ e o DataJud
+// daqueles dias não entra (decisão de 08/12/2026).
+function _tirarDiasDoEsaj(numero, salvos, resposta) {
+  const digitos = String(numero || '').replace(/\D/g, '');
+  if (digitos.length !== 20 || digitos.slice(13, 16) !== '826' || !resposta?.length) return resposta || [];
+  const dia  = m => _chaveMov(m).slice(0, 10);
+  const esaj = (salvos || []).filter(_ehMovPJe).map(dia).filter(Boolean).sort();
+  if (!esaj.length) return resposta;
+  const inicio = esaj[0];
+  const datajudSalvo = (salvos || []).filter(m => !_ehMovPJe(m) && !_ehMovDJEN(m)).map(dia).filter(Boolean).sort();
+  const antes  = datajudSalvo.filter(d => d < inicio).pop() || '';
+  const depois = datajudSalvo.find(d => d > inicio);
+  const fim    = (depois ? esaj.filter(d => d < depois) : esaj).pop();
+  const coberto = d => (antes ? d > antes : d >= inicio) && d <= fim;
+  return resposta.filter(m => !coberto(dia(m)));
+}
+
 // Mesma regra do servidor (pendentesNoHistorico): novidade não lida que saiu
 // do histórico não é levada adiante.
 function _pendentesNoHistorico(proc, movimentos) {
@@ -4601,11 +4619,11 @@ function _pendentesNoHistorico(proc, movimentos) {
 // Mesma regra do servidor (lib/sync-comum.js → mesclarHistorico) — mudar nas
 // duas. Soma ao histórico salvo sem apagar DJEN nem PJe/e-SAJ; o DataJud que
 // chegou substitui o salvo, e chegou vazio = fica o salvo. Ordem por data, 100.
-function _mesclarHistorico(salvos, recebidos) {
+function _mesclarHistorico(salvos, recebidos, numero = null) {
   salvos = salvos || []; recebidos = recebidos || [];
   const doDatajud    = m => !_ehMovDJEN(m) && !_ehMovPJe(m);
   const datajudSalvo = salvos.filter(doDatajud);
-  const datajudNovo  = recebidos.filter(doDatajud);
+  const datajudNovo  = _tirarDiasDoEsaj(numero, salvos, recebidos.filter(doDatajud));
   const chegada      = new Map(datajudSalvo.filter(m => m._detectadoEm).map(m => [_chaveMov(m), m._detectadoEm]));
   const datajud      = datajudNovo.length
     ? _manterMaisNovosQueResposta(datajudSalvo, datajudNovo.map(m => !m._detectadoEm && chegada.has(_chaveMov(m)) ? { ...m, _detectadoEm: chegada.get(_chaveMov(m)) } : m))
@@ -4784,7 +4802,7 @@ async function _marcarLidosUI(ids, { confirmar = false } = {}) {
 // página abriu) e gravar em cima dele apagaria essa publicação.
 async function _processoFresco(id) {
   const { data } = await _supabase.from('processos')
-    .select('id, created_at, movimentos_recentes, notificacao_pendente, novos_movimentos')
+    .select('id, numero, created_at, movimentos_recentes, notificacao_pendente, novos_movimentos')
     .eq('id', id).single();
   return data;
 }
@@ -4808,6 +4826,8 @@ function _atualizacaoDatajud(proc, resultado) {
   // resposta sem movimentos não pode apagar o histórico já salvo.
   if (!movs.length && anteriores.length) movs = anteriores;
   const movsDaResposta = movs;   // o hash é só do que o DataJud mandou
+  movs = _tirarDiasDoEsaj(proc.numero, salvos, movs);
+  if (!movs.length && anteriores.length) movs = anteriores;
   movs = _manterMaisNovosQueResposta(anteriores, movs);
   const conhecidas  = new Set(anteriores.map(_chaveMov));
   const chegada     = new Map(anteriores.filter(m => m._detectadoEm).map(m => [_chaveMov(m), m._detectadoEm]));
@@ -8639,7 +8659,7 @@ async function _importarComMerge(d) {
     // Relê o histórico na hora de gravar: o robô pode ter salvo uma publicação
     // entre a leitura acima e aqui.
     const r = await _gravarComNovidades(existente.id, fresco => ({
-      upd: { ...updates, movimentos_recentes: _mesclarHistorico(fresco.movimentos_recentes, movs) },
+      upd: { ...updates, movimentos_recentes: _mesclarHistorico(fresco.movimentos_recentes, movs, numero) },
     }));
     if (r.erro || !r.gravado) return { status: 'erro', error: r.erro || { message: 'Não gravou.' } };
     return { status: 'mesclado' };
