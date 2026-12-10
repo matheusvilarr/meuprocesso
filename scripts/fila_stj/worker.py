@@ -1,16 +1,16 @@
 # -*- coding: utf-8 -*-
 """
 Worker da fila STJ — resolve números tradicionais do STJ (ex: "AREsp 3254978")
-pro número único CNJ, via scraping do processo.stj.jus.br (Scrapling,
-StealthyFetcher resolve o desafio do Cloudflare sozinho).
+pro número único CNJ. STJ: pela API JSON da consulta processual nova
+(consulta-processo.web.stj.jus.br, sem navegador). STF: scraping do portal com
+o Scrapling (o formulário só funciona com a sessão da página inicial).
 
 Não roda em segundo plano: é disparado manualmente (ver rodar.bat). Atende a
 fila de TODOS os usuários do sistema de uma vez (service role, ignora RLS).
 
 Fluxo:
   1. Lê fila_consulta_stj com status='pendente' no Supabase.
-  2. Pra cada linha, resolve o número único no site do STJ (uma sessão de
-     navegador só resolve o Cloudflare uma vez e processa tudo em sequência).
+  2. Pra cada linha, resolve o número único no STJ (API) ou no STF (navegador).
   3. Grava o resultado (resolvido/nao_encontrado/erro) de volta na fila.
   4. No final, chama api/cron/sincronizar.js?tipo=fila_stj na Vercel — essa
      rota busca no DataJud pelo número resolvido e importa/mescla em
@@ -21,6 +21,7 @@ Uso: rodar.bat (ou `python worker.py` com o venv do Scrapling já ativado).
 import os
 import re
 import sys
+import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -39,15 +40,24 @@ SYNC_ENDPOINT = os.environ.get(
     "SYNC_ENDPOINT", "https://www.meuprocesso.app.br/api/cron/sincronizar?tipo=fila_stj"
 )
 
-STJ_URL = "https://processo.stj.jus.br/processo/pesquisa/"
+# Em 12/2026 o processo.stj.jus.br/processo/pesquisa/ passou a mostrar só
+# "Aplicação atualizada" com link pra consulta nova — um app Angular que lê esta
+# API JSON aberta (sem login, sem captcha, sem Cloudflare no /api; ~0,9s).
+# POST /buscar {"pa": página, "cn": "ARESP3254978"} -> lista; [] = não existe.
+STJ_API = "https://consulta-processo.web.stj.jus.br/api/consulta-processual-externa-service/processo"
+STJ_HEADERS = {
+    "Accept": "application/json, text/plain, */*",
+    "Origin": "https://consulta-processo.web.stj.jus.br",
+    "Referer": "https://consulta-processo.web.stj.jus.br/",
+    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Safari/537.36",
+}
 
-RE_UNICO = re.compile(
-    r"N[ÚU]MERO\s+[ÚU]NICO:\s*</span><span[^>]*>(?:<a[^>]*>)?\s*"
-    r"(\d{7}-\d{2}\.\d{4}\.\d\.\d{2}\.\d{4})",
-    re.IGNORECASE,
-)
-RE_CLASSE = re.compile(r'id="idSpanClasseDescricao">([^<]+)<')
-RE_REGISTRO = re.compile(r'id="idSpanNumeroRegistro">\(([^)]+)\)<')
+
+def formatar_cnj(digitos):
+    d = re.sub(r"\D", "", str(digitos or ""))
+    if len(d) != 20:
+        return None
+    return f"{d[:7]}-{d[7:9]}.{d[9:13]}.{d[13]}.{d[14:16]}.{d[16:]}"
 
 
 RE_STJ = re.compile(r"\b(a?resp)\b\.?\s*(?:n[º°o]?\.?\s*)?(\d[\d.]*)", re.IGNORECASE)
@@ -219,59 +229,75 @@ def marcar(supa, linha_id, campos):
     supa.table("fila_consulta_stj").update(campos).eq("id", linha_id).execute()
 
 
-def resolver_stj(supa, linhas, resultados, Fetcher):
-    def acao(page):
-        for i, linha in enumerate(linhas):
-            termo = consulta_normalizada(linha["termo_busca"])
-            via_stf = linha.get("_veio_do_stf")
-            try:
-                if i > 0:
-                    page.goto(STJ_URL)
-                    page.wait_for_load_state("networkidle", timeout=30000)
+def consultar_stj(termo):
+    """"AREsp 3254978" -> {numero_cnj, classe_descricao, numero_registro_tribunal},
+    ou (None, motivo) quando o STJ não tem o número único. Falha de rede/HTTP
+    levanta exceção (a linha vira 'erro' e é retentada na próxima execução)."""
+    import requests
 
-                page.wait_for_selector("#idNumeroProcesso", state="visible", timeout=15000)
-                page.fill("#idNumeroProcesso", termo)
-                page.click("#idBotaoPesquisarFormularioExtendido")
-                page.wait_for_load_state("networkidle", timeout=30000)
-                page.wait_for_timeout(1200)
+    m = re.match(r"^(\S+)\s+(\d+)$", termo.strip())
+    if not m:
+        return None, "Número do STJ em formato não reconhecido."
+    classe, numero = m.group(1), int(m.group(2))
+    r = requests.post(f"{STJ_API}/buscar", json={"pa": "0", "cn": f"{classe}{numero}".upper()},
+                      headers=STJ_HEADERS, timeout=30)
+    r.raise_for_status()
+    if "json" not in (r.headers.get("content-type") or ""):
+        raise RuntimeError(f"STJ respondeu {r.headers.get('content-type')} em vez de JSON (bloqueio ou página de aviso?)")
+    # A busca é por classe+número, mas confere: nunca aceitar outro processo da lista.
+    achados = [p for p in r.json() or []
+               if str(p.get("codigoClasse", "")).lower() == classe.lower() and p.get("numeroClasse") == numero]
+    if not achados:
+        return None, "Processo não encontrado no site do STJ."
+    p = achados[0]
+    cnj = formatar_cnj(p.get("numeroUnico"))
+    if not cnj:
+        motivo = ("processo em segredo de justiça" if p.get("segredoJustica") or p.get("visualizacaoRestrita")
+                  else "sem número único no STJ")
+        return None, f"Processo existe no STJ, mas {motivo}."
+    reg = re.sub(r"\D", "", str(p.get("numeroRegistro") or ""))
+    return {
+        "numero_cnj": cnj,
+        # Mesmos formatos da consulta antiga: "AREsp nº 3254978 / AL" e "2026/0177615-0".
+        "classe_descricao": f"{p.get('codigoClasse')} nº {numero}" + (f" / {p['siglaUF']}" if p.get("siglaUF") else ""),
+        "numero_registro_tribunal": f"{reg[:4]}/{reg[4:11]}-{reg[11:]}" if len(reg) == 12 else (reg or None),
+    }, None
 
-                html = page.content()
-                m_unico = RE_UNICO.search(html)
-                m_classe = RE_CLASSE.search(html)
-                m_registro = RE_REGISTRO.search(html)
 
-                if m_unico:
-                    campos = {
-                        "status": "resolvido",
-                        "numero_cnj": m_unico.group(1),
-                        "classe_descricao": m_classe.group(1).strip() if m_classe else None,
-                        "numero_registro_tribunal": m_registro.group(1) if m_registro else None,
-                    }
-                    if via_stf:
-                        # Era "ARE 3068207" digitado sem o "sp": passa a ser
-                        # registrado como STJ. A entrada original fica intacta.
-                        try:
-                            marcar(supa, linha["id"], {**campos, "termo_busca": termo, "tribunal": "stj"})
-                        except Exception:
-                            marcar(supa, linha["id"], campos)   # termo já existe na fila desse usuário
-                    else:
-                        marcar(supa, linha["id"], campos)
-                    resultados["resolvido"] += 1
-                    print(f"  [OK] {linha['entrada_original']} -> {m_unico.group(1)}" + (f" (achado no STJ como {termo})" if via_stf else ""))
+def resolver_stj(supa, linhas, resultados):
+    for i, linha in enumerate(linhas):
+        termo = consulta_normalizada(linha["termo_busca"])
+        via_stf = linha.get("_veio_do_stf")
+        try:
+            if i > 0:
+                time.sleep(0.5)   # não martelar a API do STJ
+            achado, motivo = consultar_stj(termo)
+
+            if achado:
+                campos = {"status": "resolvido", **achado}
+                if via_stf:
+                    # Era "ARE 3068207" digitado sem o "sp": passa a ser
+                    # registrado como STJ. A entrada original fica intacta.
+                    try:
+                        marcar(supa, linha["id"], {**campos, "termo_busca": termo, "tribunal": "stj"})
+                    except Exception:
+                        marcar(supa, linha["id"], campos)   # termo já existe na fila desse usuário
                 else:
-                    marcar(supa, linha["id"], {
-                        "status": "nao_encontrado",
-                        "erro_mensagem": "Processo não encontrado no STF nem no STJ." if via_stf else "Processo não encontrado no site do STJ.",
-                    })
-                    resultados["nao_encontrado"] += 1
-                    print(f"  [--] {linha['entrada_original']} -> não encontrado")
+                    marcar(supa, linha["id"], campos)
+                resultados["resolvido"] += 1
+                print(f"  [OK] {linha['entrada_original']} -> {achado['numero_cnj']}" + (f" (achado no STJ como {termo})" if via_stf else ""))
+            else:
+                marcar(supa, linha["id"], {
+                    "status": "nao_encontrado",
+                    "erro_mensagem": "Processo não encontrado no STF nem no STJ." if via_stf else motivo,
+                })
+                resultados["nao_encontrado"] += 1
+                print(f"  [--] {linha['entrada_original']} -> {motivo}")
 
-            except Exception as e:
-                marcar(supa, linha["id"], {"status": "erro", "erro_mensagem": str(e)[:300]})
-                resultados["erro"] += 1
-                print(f"  [ERRO] {linha['entrada_original']} -> {e}")
-
-    Fetcher.fetch(STJ_URL, headless=True, solve_cloudflare=True, network_idle=True, page_action=acao)
+        except Exception as e:
+            marcar(supa, linha["id"], {"status": "erro", "erro_mensagem": str(e)[:300]})
+            resultados["erro"] += 1
+            print(f"  [ERRO] {linha['entrada_original']} -> {e}")
 
 
 STF_URL = "https://portal.stf.jus.br/"
@@ -358,10 +384,6 @@ def main():
         importar_resolvidos(supa)
         return
 
-    # Import tardio: só precisa do Scrapling quando há algo pra processar,
-    # evita o custo de subir o navegador à toa numa fila vazia.
-    from scrapling.fetchers import StealthyFetcher
-
     resultados = {"resolvido": 0, "nao_encontrado": 0, "erro": 0}
     do_stf = [l for l in pendentes if l.get("tribunal") == "stf"]
     do_stj = [l for l in pendentes if l.get("tribunal") != "stf"]
@@ -369,11 +391,13 @@ def main():
     # STF primeiro: ARE/RE que não existe lá volta como AREsp/REsp pro STJ
     # nesta mesma rodada (erro comum de digitação — ver resolver_stf).
     if do_stf:
+        # Import tardio: o Scrapling (navegador) só é preciso para o STF.
+        from scrapling.fetchers import StealthyFetcher
         print(f"{len(do_stf)} número(s) do STF na fila. Abrindo navegador...")
         do_stj += resolver_stf(supa, do_stf, resultados, StealthyFetcher)
     if do_stj:
-        print(f"{len(do_stj)} número(s) do STJ na fila. Abrindo navegador e resolvendo o Cloudflare do STJ...")
-        resolver_stj(supa, do_stj, resultados, StealthyFetcher)
+        print(f"{len(do_stj)} número(s) do STJ na fila. Consultando a API do STJ...")
+        resolver_stj(supa, do_stj, resultados)
 
     print(
         f"\nResolvidos: {resultados['resolvido']} · "

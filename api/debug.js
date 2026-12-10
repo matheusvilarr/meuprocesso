@@ -4,6 +4,7 @@
 // Restrito a admins (Authorization: Bearer <jwt>) — antes era aberto e
 // permitia disparar e-mail do domínio para qualquer endereço.
 import { createClient } from '@supabase/supabase-js';
+import { chaveDatajud } from '../lib/sync-comum.js';
 
 const SUPA_URL = 'https://ctsjhsdblallguftycqs.supabase.co';
 
@@ -28,8 +29,7 @@ export default async function handler(req, res) {
 async function debugDatajud(req, res) {
   const { tribunal = 'api_publica_tjsp', mode = 'sample' } = req.query;
 
-  const KEY = process.env.DATAJUD_API_KEY
-    || 'cDZHYzlZa0JadVREZDJCendQbXY6SkJlTzNjLV9TRENyQk1RdnFKZGRQdw==';
+  const KEY = chaveDatajud();
 
   const headers = { 'Authorization': `ApiKey ${KEY}`, 'Content-Type': 'application/json' };
   const base    = `https://api-publica.datajud.cnj.jus.br`;

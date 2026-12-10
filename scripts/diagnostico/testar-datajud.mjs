@@ -12,10 +12,9 @@
 // Só lê. Não precisa de chave nenhuma nem grava nada no banco.
 
 import readline from 'node:readline/promises';
-import { datajudIndexFromNumero, movimentosDosHits, lerOab } from '../../lib/sync-comum.js';
+import { datajudIndexFromNumero, movimentosDosHits, lerOab, chaveDatajud } from '../../lib/sync-comum.js';
 import { buscarProcessoPje, apiPjeDoNumero, TRIBUNAIS_PJE } from '../../lib/fonte-pje.js';
 
-const DATAJUD_KEY = 'cDZHYzlZa0JadVREZDJCendQbXY6SkJlTzNjLV9TRENyQk1RdnFKZGRQdw==';
 const ESPERA_MS   = 70000;   // o próprio CNJ desiste aos 60s
 
 const fmtData = s => s ? new Date(s).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' }) : '—';
@@ -63,7 +62,7 @@ async function testarNumero(numero) {
   try {
     r = await fetch(`https://api-publica.datajud.cnj.jus.br/${indice}/_search`, {
       method: 'POST',
-      headers: { Authorization: `APIKey ${DATAJUD_KEY}`, 'Content-Type': 'application/json' },
+      headers: { Authorization: `APIKey ${chaveDatajud()}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({ size: 10, query: { match: { numeroProcesso: limpo } } }),
       signal: AbortSignal.timeout(ESPERA_MS),
     });

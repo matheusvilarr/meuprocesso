@@ -11,7 +11,9 @@ Duas partes:
    grau, PJe TRF1 1º grau, TJMT) pega um processo **real e recente no DJEN** (nenhum número fixo no código;
    o STF não publica no DJEN e usa uma ação pública histórica, a ADI 4277, só para conferir formato;
    o e-SAJ do TJSP usa os processos do TJSP da própria base, os mais ativos no e-SAJ — os números do DJEN
-   quase sempre já migraram ao eproc — e tolera 5 dias úteis no 1º grau e 10 no 2º)
+   quase sempre já migraram ao eproc — e tolera 5 dias úteis no 1º grau e 10 no 2º;
+   o **STJ** pega um AREsp/REsp recente do DJEN e refaz a conversão da fila STJ — classe+número →
+   número único — e o link do dashboard, conferindo com o número que o DJEN publicou)
    e confere se responde, se o formato ainda é o esperado, se os dados estão frescos e o tempo.
    - ✔ ok · ! atenção (lento ou mais atrasado que o normal da fonte) · ✖ falha
    - Atraso normal medido em 02/12/2026: PJe do TJDFT/TRF1 no mesmo dia; portal do TJMT 5 a 11 dias. O atraso é contado em dias úteis (tolerância: 2 no PJe, 10 no TJMT).

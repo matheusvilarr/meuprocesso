@@ -19,11 +19,11 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseEnv } from 'node:util';
 import { buscarProcessoPje } from '../../lib/fonte-pje.js';
+import { chaveDatajud } from '../../lib/sync-comum.js';
 
 const PASTA = path.dirname(fileURLToPath(import.meta.url));
 const ALERTAR = process.argv.includes('--alertar');
 const LENTO_MS = 10000;
-const DATAJUD_KEY = 'cDZHYzlZa0JadVREZDJCendQbXY6SkJlTzNjLV9TRENyQk1RdnFKZGRQdw==';
 const diaBR = (n = 0) => new Date(Date.now() - 3 * 3600 * 1000 - n * 86400000).toISOString().slice(0, 10);
 
 async function djen(params) {
@@ -83,11 +83,13 @@ await medir('DJEN', async () => {
 await medir('DataJud', async () => {
   const r = await fetch('https://api-publica.datajud.cnj.jus.br/api_publica_tjdft/_search', {
     method: 'POST', signal: AbortSignal.timeout(70000),
-    headers: { Authorization: `APIKey ${DATAJUD_KEY}`, 'Content-Type': 'application/json' },
+    headers: { Authorization: `APIKey ${chaveDatajud()}`, 'Content-Type': 'application/json' },
     body: JSON.stringify({ size: 1, track_total_hits: false, query: { range: { dataHoraUltimaAtualizacao: { gte: 'now-7d' } } }, _source: ['dataHoraUltimaAtualizacao'] }),
   });
   const t = await r.text();
   if (r.status === 429 || /rejected_execution/.test(t)) return { nivel: 'falha', detalhe: `sobrecarregado (HTTP ${r.status}, fila cheia)` };
+  // 12/2026: o CNJ invalidou a chave pública sem aviso — o robô inteiro para com 401.
+  if (r.status === 401 && /invalidated/.test(t)) return { nivel: 'falha', detalhe: 'HTTP 401: o CNJ invalidou a chave pública da API. Pegar a nova na wiki do DataJud (datajud-wiki.cnj.jus.br/api-publica/acesso) e trocar DATAJUD_API_KEY na Vercel e nos .env' };
   if (!r.ok) return { nivel: 'falha', detalhe: `HTTP ${r.status}` };
   const j = JSON.parse(t);
   if (j.timed_out || j._shards?.failed > 0) return { nivel: 'falha', detalhe: 'resposta pela metade (shards com falha)' };
@@ -181,6 +183,47 @@ await medir('STF', async () => {
   if (!p) return { nivel: 'falha', detalhe: 'busca por número único não achou a ADI 4277 — portal ou busca mudaram' };
   if (p.movimentos.length < 100) return { nivel: 'falha', detalhe: `só ${p.movimentos.length} andamento(s) lidos da ADI 4277 (eram 116) — formato do HTML mudou?` };
   return { nivel: 'ok', detalhe: `${p.registro || 'ADI 4277'}: ${p.movimentos.length} andamento(s) lidos (formato ok; frescor não se aplica)` };
+});
+
+// STJ (fila de conversão, scripts/fila_stj): a consulta antiga foi desativada em 12/2026 sem
+// ninguém perceber — a fila parou de converter. O DJEN traz, de cada publicação do STJ, o
+// número único e o cabeçalho "AREsp 3391153/RS": refaz o caminho do worker (classe+número →
+// número único, ?cn=) e o do link do dashboard (?nu=), e confere um contra o outro.
+const STJ_API = 'https://consulta-processo.web.stj.jus.br/api/consulta-processual-externa-service/processo/buscar';
+async function buscarStj(corpo) {
+  const r = await fetch(STJ_API, {
+    method: 'POST', signal: AbortSignal.timeout(20000),
+    headers: { Accept: 'application/json', 'Content-Type': 'application/json', Origin: 'https://consulta-processo.web.stj.jus.br', Referer: 'https://consulta-processo.web.stj.jus.br/' },
+    body: JSON.stringify({ pa: '0', ...corpo }),
+  });
+  if (!r.ok) throw new Error(`API do STJ respondeu HTTP ${r.status}`);
+  if (!/json/.test(r.headers.get('content-type') || '')) throw new Error(`API do STJ respondeu ${r.headers.get('content-type')} em vez de JSON (endereço mudou ou bloqueio)`);
+  return await r.json();
+}
+await medir('STJ (conversão)', async () => {
+  const itens = [];
+  for (let pagina = 1; pagina <= 3 && itens.length < 4; pagina++) {
+    for (const i of await djen({ siglaTribunal: 'STJ', dataDisponibilizacaoInicio: diaBR(5), pagina })) {
+      const m = /<b>\s*(A?REsp)\s+(\d+)\s*\//i.exec(i.texto || '');
+      if (m && i.numero_processo?.length === 20 && itens.length < 4) itens.push({ classe: m[1], numero: Number(m[2]), cnj: i.numero_processo });
+    }
+  }
+  if (!itens.length) return { nivel: 'atencao', detalhe: 'sem AREsp/REsp no DJEN dos últimos 5 dias para testar' };
+  let achados = 0;
+  for (const c of itens) {
+    const lista = await buscarStj({ cn: `${c.classe}${c.numero}`.toUpperCase() });
+    if (!Array.isArray(lista)) throw new Error('formato mudou: a busca não devolveu uma lista');
+    const p = lista.find(x => String(x.codigoClasse).toLowerCase() === c.classe.toLowerCase() && x.numeroClasse === c.numero);
+    if (!p) continue;
+    achados++;
+    if (String(p.numeroUnico || '').replace(/\D/g, '') !== c.cnj) continue;
+    const porNu = await buscarStj({ nu: c.cnj });
+    if (!porNu.some(x => x.numeroClasse === c.numero)) return { nivel: 'atencao', detalhe: `${c.classe} ${c.numero} converte, mas a busca pelo número único (link do dashboard) não acha` };
+    return { nivel: 'ok', detalhe: `${c.classe} ${c.numero} → número único confere com o DJEN (conversão e link ok)` };
+  }
+  return achados
+    ? { nivel: 'atencao', detalhe: `${achados} processo(s) achado(s), mas o número único do STJ difere do DJEN — conferir` }
+    : { nivel: 'falha', detalhe: `nenhum de ${itens.length} AREsp/REsp do DJEN foi achado na API do STJ — busca ou formato mudaram` };
 });
 
 // ── Resumo, histórico e alerta ────────────────────────────────────────────────

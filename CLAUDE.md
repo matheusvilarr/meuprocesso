@@ -82,6 +82,8 @@ Repositório: `github.com/matheusvilarr/meuprocesso`
 │   │   ├── requirements.txt
 │   │   ├── rodar.bat       # Duplo-clique pra rodar (venv fica fora do repo)
 │   │   └── .env            # Local, fora do git (SUPABASE_SERVICE_KEY, STJ_FILA_SECRET)
+│   ├── painel-workers/     # painel.bat: última/próxima execução dos workers deste PC, rodar agora,
+│   │                       # agendar (pasta "MeuProcesso" do Agendador) e notificação do Windows no fim
 │   └── worker-djen/        # Worker local do DJEN (Node) — ver seção própria abaixo
 │       ├── worker.mjs      # Roda lib/djen-cadernos.js a partir do IP do escritório
 │       ├── rodar.bat       # Duplo-clique ou Agendador de Tarefas (LEIA-ME.md)
@@ -304,15 +306,16 @@ não estiver configurado na Vercel.
 
 A API pública do DataJud só aceita o número único (CNJ, 20 dígitos) — nunca o número
 tradicional do STJ/STF (ex: "AREsp 3254978"). Esse número não dá pra resolver sozinho:
-o site do STJ (`processo.stj.jus.br`) tem Cloudflare, então a resolução roda um navegador
-real local (Scrapling), fora da Vercel.
+o STJ resolve pela API JSON da consulta nova (`consulta-processo.web.stj.jus.br`, sem navegador —
+a antiga `processo.stj.jus.br` foi desativada em 12/2026); o STF ainda usa navegador real local (Scrapling).
 
 **Fluxo:**
 1. `js/dashboard.js` detecta o padrão (`/^a?resp\.?\s*\d/i`) na busca ou no cadastro manual,
    já cria o card na hora (editável, enquanto espera) e grava em `fila_consulta_stj`.
 2. `scripts/fila_stj/rodar.bat` — rodado manualmente, quando o Matheus quiser (sem agendamento
-   automático por enquanto) — abre um navegador headless via Scrapling, resolve o Cloudflare
-   e cada número pendente, grava o resultado na fila. Também varre `processos` por números
+   automático por enquanto; também pelo `scripts/painel-workers`) — resolve cada número pendente
+   (STJ: `POST .../processo/buscar` da API nova; STF: navegador headless via Scrapling) e grava o
+   resultado na fila. Também varre `processos` por números
    STJ "antigos" que nunca passaram pela fila (ex: cadastrados manualmente antes dela existir).
 3. No final, chama `api/cron/sincronizar.js?tipo=fila_stj`, que busca no DataJud pelo número
    resolvido e importa/mescla em `processos` (mesma lógica de merge do `_importarComMerge`),
@@ -321,7 +324,7 @@ real local (Scrapling), fora da Vercel.
    processo novo — não quando só mescla/corrige um existente já acompanhado).
 
 **Ambiente do worker (fora do repo, fora do OneDrive):**
-- venv: `C:\Users\mathe\scrapling-env\.venv` — criado com `uv`, tem Scrapling + supabase-py +
+- venv: `%USERPROFILE%\scrapling-env\.venv` (no PC do Matheus, `C:\Users\mathe\...`) — criado com `uv`, tem Scrapling + supabase-py +
   python-dotenv. Fica fora do OneDrive de propósito (binário de navegador é pesado, sem
   necessidade de sincronizar pra nuvem).
 - Credenciais em `scripts/fila_stj/.env` (local, fora do git): `SUPABASE_SERVICE_KEY`,
@@ -405,6 +408,11 @@ do escritório. Motivo: a API do DJEN limita/bloqueia por IP e região, e a Verc
 - Agendamento pelo Agendador de Tarefas do Windows — comando no `LEIA-ME.md` da pasta.
 
 ## Pane do DataJud (nov/2026) — o que ficou de regra no código
+
+- **Chave da API:** é pública (wiki do CNJ) e o CNJ troca sem aviso — em 12/2026 a anterior foi
+  invalidada e tudo respondia 401 ("api key ... has been invalidated"). Fica num lugar só:
+  `chaveDatajud()` / `DATAJUD_CHAVE_PUBLICA` em `lib/sync-comum.js`; `DATAJUD_API_KEY` (Vercel e
+  `.env` dos workers) vale mais. O teste diário das fontes avisa quando ela é invalidada.
 
 - O DataJud sobrecarregado responde 429, 504 após 60s, **ou 200 com a busca pela metade**
   (`_shards.failed > 0`, `timed_out`). Resposta parcial é **erro**, nunca "não encontrado"

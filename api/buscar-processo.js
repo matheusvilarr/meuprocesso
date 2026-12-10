@@ -4,7 +4,7 @@
 // na prática só a busca por número retorna resultado)
 
 import { createClient } from '@supabase/supabase-js';
-import { movimentosDosHits, corrigirMojibake as mj } from '../lib/sync-comum.js';
+import { movimentosDosHits, corrigirMojibake as mj, chaveDatajud } from '../lib/sync-comum.js';
 
 const SUPA_URL      = 'https://ctsjhsdblallguftycqs.supabase.co';
 const SUPA_ANON_KEY = 'sb_publishable_i2UzINt5Xv1QthMl1M0Tgw_iNkiO0K1';
@@ -34,8 +34,7 @@ export default async function handler(req, res) {
 
   const { tipo = 'numero', numero, q, tribunal, uf } = req.query;
 
-  const DATAJUD_KEY = process.env.DATAJUD_API_KEY
-    || 'cDZHYzlZa0JadVREZDJCendQbXY6SkJlTzNjLV9TRENyQk1RdnFKZGRQdw==';
+  const DATAJUD_KEY = chaveDatajud();
 
   // ── BUSCA POR NÚMERO CNJ ───────────────────────────────────────────────
   if (tipo === 'numero') {

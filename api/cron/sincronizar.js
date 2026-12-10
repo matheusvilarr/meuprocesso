@@ -24,7 +24,7 @@ import {
   normalizarNumeroCNJ, tituloProcesso, detectarArea, limparLogsAntigos,
   abrirExecucao, fecharExecucao, enviarEmail, cabecalho, rodape, btnDashboard,
   inferirTratamento, usuariosComAcesso, enviarAvisoReativacao, normalizarNumeroSuperior,
-  montarNovidadesDatajud, gravarComNovidades, alertarAdmins, areaParaCorrigir, mesclarHistorico,
+  montarNovidadesDatajud, gravarComNovidades, alertarAdmins, areaParaCorrigir, mesclarHistorico, chaveDatajud,
 } from '../../lib/sync-comum.js';
 
 const SUPA_URL         = 'https://ctsjhsdblallguftycqs.supabase.co';
@@ -33,8 +33,6 @@ const SUPA_SERVICE_KEY = process.env.SUPABASE_SERVICE_KEY;
 // Só serve pra validar o token do próprio usuário logado, nunca acessa dado
 // de outra conta.
 const SUPA_ANON_KEY    = 'sb_publishable_i2UzINt5Xv1QthMl1M0Tgw_iNkiO0K1';
-const DATAJUD_KEY      = process.env.DATAJUD_API_KEY
-  || 'cDZHYzlZa0JadVREZDJCendQbXY6SkJlTzNjLV9TRENyQk1RdnFKZGRQdw==';
 const CRON_SECRET      = process.env.CRON_SECRET;
 // Segredo próprio do worker local da fila STJ — CRON_SECRET é gerenciado
 // pelo "Rotate" nativo de Cron Jobs da Vercel (não aceita valor manual),
@@ -334,7 +332,7 @@ function hitsValidos(json, index) {
 async function buscarLoteDatajud(index, numeros) {
   const r = await fetch(`https://api-publica.datajud.cnj.jus.br/${index}/_search`, {
     method: 'POST',
-    headers: { 'Authorization': `ApiKey ${DATAJUD_KEY}`, 'Content-Type': 'application/json' },
+    headers: { 'Authorization': `ApiKey ${chaveDatajud()}`, 'Content-Type': 'application/json' },
     signal: AbortSignal.timeout(ESPERA_DATAJUD_MS),
     body: JSON.stringify({ size: numeros.length * 4, query: { terms: { numeroProcesso: numeros } } }),
   });
@@ -628,7 +626,7 @@ async function buscarNoDatajud(index, numero) {
   const numeroLimpo = numero.replace(/[.\-\/ ]/g, '');
   const r = await fetch(`https://api-publica.datajud.cnj.jus.br/${index}/_search`, {
     method: 'POST',
-    headers: { 'Authorization': `ApiKey ${DATAJUD_KEY}`, 'Content-Type': 'application/json' },
+    headers: { 'Authorization': `ApiKey ${chaveDatajud()}`, 'Content-Type': 'application/json' },
     signal: AbortSignal.timeout(ESPERA_DATAJUD_MS),
     // size 10: um mesmo número pode ter um documento por grau (G1, G2, JE...)
     body: JSON.stringify({ size: 10, query: { match: { numeroProcesso: numeroLimpo } } }),
@@ -638,8 +636,8 @@ async function buscarNoDatajud(index, numero) {
 }
 
 // ── FILA STJ — resolve "AREsp 3254978" pro número CNJ e importa ───────────────
-// O scraping em si roda fora da Vercel (navegador real, contorna o Cloudflare
-// do processo.stj.jus.br — ver scripts/fila_stj/worker.py) porque a API
+// A resolução roda fora da Vercel (worker local: API da consulta nova do STJ;
+// navegador real para o STF — ver scripts/fila_stj/worker.py) porque a API
 // pública do DataJud só aceita o número único (20 dígitos), nunca o número de
 // registro tradicional do STJ/STF. O worker só resolve o número e grava em
 // fila_consulta_stj; quem decide como importar/mesclar em `processos` é esta
@@ -987,7 +985,7 @@ async function buscarPorOabNoDatajud(index, oab) {
   try {
     const r = await fetch(`https://api-publica.datajud.cnj.jus.br/${index}/_search`, {
       method: 'POST',
-      headers: { 'Authorization': `ApiKey ${DATAJUD_KEY}`, 'Content-Type': 'application/json' },
+      headers: { 'Authorization': `ApiKey ${chaveDatajud()}`, 'Content-Type': 'application/json' },
       signal: AbortSignal.timeout(20000),
       body: JSON.stringify(body),
     });

@@ -2709,7 +2709,7 @@ function _linkTribunal(p) {
   const direto   = url => ({ url, direto: true, sigla });
   const consulta = url => ({ url, direto: false, sigla });
 
-  if (idx === 'stj')  return direto(`https://processo.stj.jus.br/processo/pesquisa/?termo=${n}&aplicacao=processos.ea&tipoPesquisa=tipoPesquisaGenerica&chkordem=DESC&chkMorto=MORTO`);
+  if (idx === 'stj')  return direto(_urlConsultaSTJ(n));
   if (idx === 'tjsp') return direto(esaj('esaj.tjsp.jus.br'));
   if (idx === 'tjal') return g2 ? consulta('https://www2.tjal.jus.br/cposg5/open.do') : direto(esaj('www2.tjal.jus.br'));
   if (/^trt\d+$/.test(idx)) return direto(`https://pje.${idx}.jus.br/consultaprocessual/detalhe-processo/${n}`);
@@ -2726,7 +2726,18 @@ function _linkTribunal(p) {
 function _linkSTJRegistro(p) {
   const r = p?.numero_registro_superior;
   if (!r || !/^a?resp\s/i.test(r)) return null;
-  return `https://processo.stj.jus.br/processo/pesquisa/?termo=${encodeURIComponent(r)}&aplicacao=processos.ea&tipoPesquisa=tipoPesquisaGenerica&chkordem=DESC&chkMorto=MORTO`;
+  return _urlConsultaSTJ(r);
+}
+
+// Consulta processual do STJ (a antiga, processo.stj.jus.br, foi desativada em
+// 12/2026). Link direto: ?nu= número único (20 dígitos) ou ?cn= "AREsp 3254978";
+// qualquer outro valor em ?cn= dá "valor inválido" — aí abre a página de busca.
+function _urlConsultaSTJ(numero) {
+  const base = 'https://consulta-processo.web.stj.jus.br/';
+  const d = String(numero ?? '').replace(/\D/g, '');
+  if (d.length === 20) return `${base}resultados?nu=${d}`;
+  const termo = _normalizarNumeroSTJ(numero);
+  return termo ? `${base}resultados?cn=${encodeURIComponent(termo)}` : base;
 }
 
 function _abrirNoTribunal(evt, id) {
@@ -3453,7 +3464,7 @@ function _urlTribunalPublico(idx) {
   const c = idx.replace('api_publica_', '');
   const especiais = {
     stf:  'https://portal.stf.jus.br/processos/',
-    stj:  'https://processo.stj.jus.br/processo/pesquisa/',
+    stj:  'https://consulta-processo.web.stj.jus.br/',
     tst:  'https://www.tst.jus.br/consulta-unificada',
     tjsp: 'https://esaj.tjsp.jus.br/cpopg/open.do',
     tjsc: 'https://esaj.tjsc.jus.br/cpopg/open.do',
@@ -7726,12 +7737,10 @@ async function _acharProcessoPorSTJ(termo) {
   return achados.find(p => p.status !== 'Arquivado') || achados[0] || null;
 }
 
-// Busca automatizada no STJ é bloqueada por Cloudflare (CSID/STJ) — não dá pra
-// puxar o número único sozinho. Isso aqui só abre a consulta já preenchida
-// pra o advogado copiar o "NÚMERO ÚNICO" que aparece na tela e colar de volta.
+// Abre a consulta do STJ já preenchida pra o advogado copiar o "NÚMERO ÚNICO"
+// e colar de volta (a conversão automática é a fila STJ, que roda fora da tela).
 function _linkConsultaSTJ(numero) {
-  const termo = String(numero || '').trim().replace(/\s+/g, ' ');
-  return `https://processo.stj.jus.br/processo/pesquisa/?termo=${encodeURIComponent(termo)}&aplicacao=processos.ea&tipoPesquisa=tipoPesquisaGenerica&chkordem=DESC&chkMorto=MORTO`;
+  return _urlConsultaSTJ(String(numero || '').trim().replace(/\s+/g, ' '));
 }
 
 function _checarNumeroProcessoManual(inputId, alertaId, contexto) {
