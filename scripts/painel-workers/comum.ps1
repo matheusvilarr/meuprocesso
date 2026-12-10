@@ -50,7 +50,7 @@ function Get-Pendencias($w) {
   $envDjen = Join-Path $Raiz 'scripts\worker-djen\.env'
   if ($w.Id -eq 'fila-stj') {
     if (-not (Test-Path (Join-Path $VenvStj 'Scripts\python.exe'))) { $p += "ambiente Python do Scrapling ($VenvStj)" }
-    if (-not (Test-Path (Join-Path $Raiz 'scripts\fila_stj\.env'))) { $p += 'scripts\fila_stj\.env' }
+    if (-not ((Test-Path (Join-Path $Raiz 'scripts\fila_stj\.env')) -or (Test-Path $envDjen))) { $p += 'scripts\worker-djen\.env' }
     return $p
   }
   if (-not (Get-Command node -ErrorAction SilentlyContinue)) { $p += 'Node.js' }

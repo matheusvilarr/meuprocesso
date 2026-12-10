@@ -28,7 +28,9 @@ from pathlib import Path
 from dotenv import load_dotenv
 from supabase import create_client
 
-load_dotenv(Path(__file__).parent / ".env")
+# .env desta pasta; se não houver, o do worker do DJEN (mesmas chaves), como o worker do PJe.
+_PASTA = Path(__file__).parent
+load_dotenv(next((p for p in (_PASTA / ".env", _PASTA.parent / "worker-djen" / ".env") if p.exists()), _PASTA / ".env"))
 
 SUPABASE_URL = os.environ.get("SUPABASE_URL", "https://ctsjhsdblallguftycqs.supabase.co")
 SUPABASE_SERVICE_KEY = os.environ.get("SUPABASE_SERVICE_KEY")
@@ -361,7 +363,7 @@ def resolver_stf(supa, linhas, resultados, Fetcher):
 
 def main():
     if not SUPABASE_SERVICE_KEY:
-        print("ERRO: SUPABASE_SERVICE_KEY não configurada em scripts/fila_stj/.env")
+        print("ERRO: SUPABASE_SERVICE_KEY não configurada (scripts/fila_stj/.env ou scripts/worker-djen/.env)")
         sys.exit(1)
 
     supa = create_client(SUPABASE_URL, SUPABASE_SERVICE_KEY)

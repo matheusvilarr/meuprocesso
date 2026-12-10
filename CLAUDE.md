@@ -327,7 +327,7 @@ a antiga `processo.stj.jus.br` foi desativada em 12/2026); o STF ainda usa naveg
 - venv: `%USERPROFILE%\scrapling-env\.venv` (no PC do Matheus, `C:\Users\mathe\...`) — criado com `uv`, tem Scrapling + supabase-py +
   python-dotenv. Fica fora do OneDrive de propósito (binário de navegador é pesado, sem
   necessidade de sincronizar pra nuvem).
-- Credenciais em `scripts/fila_stj/.env` (local, fora do git): `SUPABASE_SERVICE_KEY`,
+- Credenciais em `scripts/fila_stj/.env` ou, sem ele, `scripts/worker-djen/.env` (local, fora do git): `SUPABASE_SERVICE_KEY`,
   `STJ_FILA_SECRET`.
 
 **`STJ_FILA_SECRET` ≠ `CRON_SECRET`:** o `CRON_SECRET` nativo da Vercel só aceita "Rotate"
