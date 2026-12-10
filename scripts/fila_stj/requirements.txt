@@ -1,8 +1,8 @@
 # Dependências do worker da fila STJ. Instala no MESMO venv do Scrapling
-# (C:\Users\mathe\scrapling-env\.venv) — não no venv do scripts/api.py (FastAPI
+# (%USERPROFILE%\scrapling-env\.venv) — não no venv do scripts/api.py (FastAPI
 # do PJe/DJe), pra não colidir com os pins de Playwright de lá.
 #
-#   uv pip install --python C:\Users\mathe\scrapling-env\.venv -r requirements.txt
+#   uv pip install --python %USERPROFILE%\scrapling-env\.venv -r requirements.txt
 #
 # scrapling[fetchers] já deve estar instalado (ver sessão de setup original);
 # listado aqui também só pra esta pasta ficar completa/reprodutível sozinha.
