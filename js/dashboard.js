@@ -4696,6 +4696,8 @@ function _movRotina(m, contexto = []) {
   if (_ehMovPJe(m) && /^(publicad[oa]\b.*\bem \d|disponibilizad[oa] no dj|expedicao de publicacao)/.test(n)) return true;
   // Rotina de cartório com os nomes do e-SAJ (TJSP) — mesma lista de ROTINA_ESAJ_RE (lib/sync-comum.js)
   if (_ehMovPJe(m) && /^(certidao de publicacao expedida|remetido ao dje\b|documento juntado|expedido termo( — termo de juntada\b.*)?$|expedido certidao$|certidao de remessa da intimacao|certidao de cartorio expedida|suspensao do prazo|prazo\b|mensagem eletronica.*juntada|certidao de nao (consulta|leitura)|(pedido de|contrarrazoes|emenda|embargos de declaracao|manifestacao|impugnacao|replica)[^—]*juntad[oa]s?\b)/.test(n)) return true;
+  // Rotina com os nomes das fases do STJ — mesma lista de ROTINA_STJ_RE (lib/sync-comum.js)
+  if (_ehMovPJe(m) && /^(disponibilizada intimacao eletronica\b|protocolizada peticao\b|tipo de peticao alterado|ato ordinatorio praticado - (documento|acordao) encaminhad[oa] a publicacao)|\bintimad[oa] eletronicamente da\(o\)/.test(n)) return true;
   if (_ROTINA_RE.some(r => r.test(n))) return true;
   // "Publicação" do DataJud repete a intimação que o DJEN já trouxe com o texto
   if (/^(publicacao|disponibilizacao no diario)/.test(n)) {

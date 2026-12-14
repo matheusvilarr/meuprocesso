@@ -127,12 +127,12 @@ window.FONTES_JURIDICAS = [
   {
     grupo: 'Tribunais — consulta pública (worker local)',
     nome: 'STJ — consulta processual',
-    traz: 'Número único (CNJ) a partir do número do STJ; andamentos',
+    traz: 'Número único (CNJ) a partir do número do STJ; andamentos (fases, com data e hora)',
     cobertura: 'STJ',
-    acesso: 'API JSON aberta da consulta nova (POST /processo/buscar), sem navegador nem login. A consulta antiga (processo.stj.jus.br) foi desativada em 12/2026',
+    acesso: 'API JSON aberta da consulta nova (POST /processo/buscar, GET /fase-processo-externa/{registro}), sem navegador nem login. A consulta antiga (processo.stj.jus.br) foi desativada em 12/2026',
     status: 'em-uso', prioridade: null,
-    onde: 'scripts/fila_stj (worker local) → api/cron/sincronizar.js?tipo=fila_stj',
-    proximo: 'Hoje só converte o número; os andamentos vêm do DataJud. A API nova tem /processo/{registro}/cabecalho e as abas Fases/Decisões — dá para trazer andamentos também.',
+    onde: 'scripts/fila_stj (conversão do número) e scripts/worker-pje + lib/fonte-stj.js (andamentos, liberado com FONTE_STJ=1)',
+    proximo: 'Decisões monocráticas e acórdãos (/monocraticas/decisoes, /ita/acordaos) ainda não entram — só as fases.',
     url: 'https://consulta-processo.web.stj.jus.br/',
   },
   {

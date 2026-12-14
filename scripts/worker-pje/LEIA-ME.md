@@ -19,6 +19,13 @@ captcha). Detalhes que mudam a gravação:
   (nunca contornar) e os admins recebem o alerta.
 - **Só roda com `ESAJ_TJSP=1` no `.env`** (fonte nova: a 1ª gravação é feita à mão, ver abaixo).
 
+**STJ (`lib/fonte-stj.js`)** — fases do processo pela API JSON aberta da consulta nova
+(`consulta-processo.web.stj.jus.br`, a mesma da fila de conversão; sem navegador nem login). Acha pelo
+número único e, se não achar, pelo AREsp/REsp guardado em `numero_registro_superior`. Entram os processos
+do índice do STJ e os que **subiram** ao STJ (AREsp/REsp registrado); estes, como no STF, não são marcados
+como verificados. Segredo de justiça / visualização restrita: "não encontrado".
+- **Só roda com `FONTE_STJ=1` no `.env`** (mesmo roteiro do TJSP abaixo, com `--so=STJ`).
+
 **Por quê:** na pane de nov/2026 o DataJud ficou semanas sem dados novos. A consulta pública do PJe
 tem uma API aberta (a mesma que o site usa), sem captcha nem login, que respondia em ~0,2s com
 andamentos do dia anterior.

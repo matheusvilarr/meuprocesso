@@ -136,6 +136,8 @@ await fonteTribunal('PJe TJDFT 1º grau', 'TJDFT', 'api_publica_tjdft', n => !/\
 await fonteTribunal('PJe TJDFT 2º grau', 'TJDFT', 'api_publica_tjdft', n => /\.0000$/.test(n));
 await fonteTribunal('PJe TRF1 1º grau',  'TRF1',  'api_publica_trf1',  n => !/\.0000$/.test(n));
 await fonteTribunal('TJMT',              'TJMT',  'api_publica_tjmt',  () => true, 10);
+// STJ (lib/fonte-stj.js): em 14/12/2026, 7 de 8 processos do DJEN tinham fase do mesmo dia.
+await fonteTribunal('STJ (andamentos)',  'STJ',   'api_publica_stj',   () => true, 1);
 // e-SAJ do TJSP: não dá para usar o DJEN — o processo migrado ao eproc mantém o número e
 // segue publicando lá, então os números recentes do DJEN quase nunca estão ativos no e-SAJ
 // (medido em 07/12/2026). Usa os processos do TJSP da própria base (precisa do .env), os mais

@@ -17,6 +17,7 @@ import { dataPjeParaIso } from '../../lib/fonte-pje.js';
 import { dataTjmtParaIso } from '../../lib/fonte-tjmt.js';
 import { lerAndamentosStf } from '../../lib/fonte-stf.js';
 import { lerAndamentosEsaj, cursorSeguinteEsaj } from '../../lib/fonte-esaj.js';
+import { lerFasesStj, dataStjParaIso, escolherProcessoStj } from '../../lib/fonte-stj.js';
 
 const RAIZ = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const dia = n => new Date(Date.now() - n * 86400000).toISOString().slice(0, 10);   // n dias atrás
@@ -135,6 +136,37 @@ test('rotina: nomes do e-SAJ (cartório é rotina; decisão, laudo, intimação 
   for (const nome of ESAJ_AVISA) assert.equal(movRotina({ nome, _fonte: 'pje' }), false, `devia avisar: ${nome}`);
 });
 
+// Fases do STJ (simulação de 14/12/2026: 541 avisos em 257 processos, quase todos destes tipos)
+const STJ_ROTINA = ['ADVOCACIA-GERAL DA UNIÃO intimado eletronicamente da(o) Decisões e Vistas em 14/12/2026',
+  'MINISTÉRIO PÚBLICO FEDERAL intimado eletronicamente da(o) Acórdãos em 14/05/2026',
+  'Disponibilizada intimação eletrônica (Decisões e Vistas) ao(à) ADVOCACIA-GERAL DA UNIÃO',
+  'Disponibilizada intimação eletrônica (Pauta de Julgamentos) ao(à) MINISTÉRIO PÚBLICO FEDERAL',
+  'Protocolizada Petição 1300987/2026 (PET - PETIÇÃO) em 01/12/2026',
+  'Tipo de petição alterado (Petição nº 437281/2026 alterada de PET para CieMPF)',
+  'Ato ordinatório praticado - Documento encaminhado à publicação - Publicação prevista para 15/12/2026',
+  'Ato ordinatório praticado - Acórdão encaminhado à publicação - Petição Nº 1/2026 - EDcl no AgInt no AREsp 1'];
+const STJ_AVISA = ['Juntada de Certidão : Certifico que decorreu o prazo sem manifestação',
+  'Expedição de Ofício nº 000757/2026 enviado à Vara de Família', 'Transitado em Julgado em 12/05/2026',
+  'Proclamação Final de Julgamento: A TERCEIRA TURMA, por unanimidade, negou provimento',
+  'Incluído em pauta para 10/02/2027 14:00:00 pela TERCEIRA TURMA', 'Deferido o pedido de FULANO',
+  'Processo Suspenso por depender do julgamento de outra causa', 'Ato ordinatório praticado (VISTA à(s) parte(s) agravada(s))',
+  'Erro ou recusa na comunicação do(a) Vistas Diversas'];
+
+test('rotina: fases do STJ (intimação de ente público, envio à publicação, petição protocolada) — servidor = navegador', () => {
+  const linhas = fs.readFileSync(path.join(RAIZ, 'js', 'dashboard.js'), 'utf8').split(/\r?\n/);
+  const a = linhas.findIndex(l => /^function _ehMovDJEN\(/.test(l)), r = linhas.findIndex(l => /^function _movRotina\(/.test(l));
+  const b = linhas.findIndex((l, j) => j > r && l === '}');
+  const { _movRotina } = new Function(linhas.slice(a, b + 1).join('\n') + '; return { _movRotina };')();
+  for (const nome of STJ_ROTINA) {
+    assert.equal(movRotina({ nome, _fonte: 'pje' }), true, `devia ser rotina: ${nome}`);
+    assert.equal(_movRotina({ nome, _fonte: 'pje' }), true, `navegador: devia ser rotina: ${nome}`);
+  }
+  for (const nome of STJ_AVISA) {
+    assert.equal(movRotina({ nome, _fonte: 'pje' }), false, `devia avisar: ${nome}`);
+    assert.equal(_movRotina({ nome, _fonte: 'pje' }), false, `navegador: devia avisar: ${nome}`);
+  }
+});
+
 test('CPF mascarado; número de processo intacto', () => {
   assert.equal(mascararCpf('Deferido o pedido de FULANO - CPF: 045.835.866-55 (EXEQUENTE).'),
                'Deferido o pedido de FULANO - CPF: ***.835.866-** (EXEQUENTE).');
@@ -162,6 +194,35 @@ test('STF: lê data, nome e complemento do HTML do portal (estrutura de 02/12/20
     { nome: 'Baixa ao arquivo do STF, Guia nº 10034/2014', data: '2014-12-01T00:00:00' },
     { nome: 'Transitado(a) em julgado', data: '2014-11-27T00:00:00' },
   ]);
+});
+
+test('STJ: lê as fases da API (estrutura de 14/12/2026) — data e hora, CPF, ordem', () => {
+  const fases = [
+    { dataHoraFaseProc: [2026, 12, 10, 1, 0, 4], textoFase: 'Disponibilizado no DJ Eletrônico - DJEN (CNJ)', numeroFaseCnj: 1061 },
+    { dataHoraFaseProc: [2026, 12, 11, 5, 52, 12], textoFase: 'Publicado  PAUTA DE JULGAMENTOS em 11/12/2026 ', numeroFaseCnj: 92 },
+    { dataHoraFaseProc: [2026, 11, 13, 9, 3, 0], textoFase: 'Juntada de petição de FULANO, CPF 123.456.789-01', numeroFaseCnj: 85 },
+    { dataHoraFaseProc: null, textoFase: 'sem data — fica de fora' },
+    { dataHoraFaseProc: [2026, 11, 1, 0, 0, 0], textoFase: '  ' },
+  ];
+  assert.deepEqual(lerFasesStj(fases), [
+    { nome: 'Publicado PAUTA DE JULGAMENTOS em 11/12/2026', data: '2026-12-11T05:52:12' },
+    { nome: 'Disponibilizado no DJ Eletrônico - DJEN (CNJ)', data: '2026-12-10T01:00:04' },
+    { nome: 'Juntada de petição de FULANO, CPF ***.456.789-**', data: '2026-11-13T09:03:00' },
+  ]);
+  assert.equal(dataStjParaIso([2026, 5, 7]), '2026-05-07T00:00:00');
+  assert.equal(dataStjParaIso('2026-05-07'), null);
+  assert.deepEqual(lerFasesStj(null), []);
+});
+
+test('STJ: mais de um processo com o mesmo número único só vale com o AREsp/REsp guardado', () => {
+  const aresp = { codigoClasse: 'AREsp', numeroClasse: 3254978, numeroRegistro: '202601776150' };
+  const hc = { codigoClasse: 'HC', numeroClasse: 912345, numeroRegistro: '202601999999' };
+  assert.equal(escolherProcessoStj([aresp], null), aresp);
+  assert.equal(escolherProcessoStj([aresp, hc], 'AREsp 3254978'), aresp);
+  assert.equal(escolherProcessoStj([aresp, hc], 'aresp 3254978'), aresp);
+  assert.equal(escolherProcessoStj([aresp, hc], null), null);
+  assert.equal(escolherProcessoStj([aresp, hc], 'REsp 111'), null);
+  assert.equal(escolherProcessoStj([], 'AREsp 3254978'), null);
 });
 
 test('STF só com data: o DataJud não re-avisa o que a fonte direta já trouxe', () => {

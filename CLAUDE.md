@@ -375,7 +375,10 @@ for de dia posterior ao último andamento vindo da fonte direta (`montarNovidade
 Processo que a fonte não acha, ou acha sem nenhum andamento, **não** é marcado como verificado.
 TJSP pelo e-SAJ (`lib/fonte-esaj.js`, 1º e 2º grau, HTML aberto): andamento só com data (`soData` em
 `montarNovidadesPje` — dia já coberto pelo DataJud não entra), migrado ao eproc grava mas **não** marca verificado,
-segredo de justiça fica de fora, captcha tira o TJSP da rodada na hora (nunca contornar). Quando o DataJud voltar:
+segredo de justiça fica de fora, captcha tira o TJSP da rodada na hora (nunca contornar).
+STJ pela API da consulta nova (`lib/fonte-stj.js`, fases com data e hora; só com `FONTE_STJ=1` ou `--so=STJ`):
+acha pelo número único ou pelo AREsp/REsp de `numero_registro_superior`; os que **subiram** ao STJ, como no STF,
+não marcam verificado; segredo/visualização restrita fica de fora. Quando o DataJud voltar:
 no período que o e-SAJ já cobriu fica o e-SAJ e o DataJud daqueles dias não entra (`tirarDiasDoEsaj` /
 `_tirarDiasDoEsaj`, decisão do Lucas de 08/12/2026; período fixo — não cresce sobre dia que só o DataJud trouxe). Só roda com `ESAJ_TJSP=1`
 no `.env` ou `--so=TJSP` (`liberarCom` em `TRIBUNAIS_PJE`). Falhas contadas por tribunal; a fila intercala os tribunais.

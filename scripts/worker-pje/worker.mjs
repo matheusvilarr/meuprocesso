@@ -122,6 +122,12 @@ try {
       if (p.datajud_index !== 'api_publica_stf') processos.push({ ...p, _indiceFonte: 'api_publica_stf', _marcaVerificado: false });
     }
   }
+  // 3) idem para quem SUBIU ao STJ (AREsp/REsp guardado pela fila STJ): mesma regra do STF.
+  if (indices.includes('api_publica_stj')) {
+    for (const p of await lerTodos(q => q.or('numero_registro_superior.ilike.aresp %,numero_registro_superior.ilike.resp %'))) {
+      if (p.datajud_index !== 'api_publica_stj') processos.push({ ...p, _indiceFonte: 'api_publica_stj', _marcaVerificado: false });
+    }
+  }
   // Intercala os tribunais (1 de cada por vez): o TJSP, mais lento e com centenas de
   // processos, não pode gastar o tempo da rodada antes dos outros.
   const porFonte = new Map();
@@ -165,7 +171,8 @@ try {
       // e-SAJ pagina de 5 em 5: para ao passar do último dia já salvo.
       const ate = (proc.movimentos_recentes || []).filter(m => !ehMovDJEN(m))
         .map(m => String(parsarData(m.data) || '').slice(0, 10)).filter(Boolean).sort().pop() || null;
-      let p = await buscarProcessoPje(proc.numero, proc._indiceFonte, { paginas: pjeSalvos.length ? 1 : PAGINAS_PRIMEIRA, ate });
+      const registroSuperior = proc.numero_registro_superior;
+      let p = await buscarProcessoPje(proc.numero, proc._indiceFonte, { paginas: pjeSalvos.length ? 1 : PAGINAS_PRIMEIRA, ate, registroSuperior });
       t.consultados++;
       falhasSeguidas[proc._indiceFonte] = 0;
       // Não achou, ou achou sem nenhum andamento visível (processo sigiloso, recém-
@@ -175,7 +182,7 @@ try {
       // Muita coisa nova desde a última passada (nenhum dos 15 mais recentes conhecido): busca mais.
       const conhecidas = new Set(pjeSalvos.map(chaveMov));
       if (pjeSalvos.length && p.movimentos.length && p.movimentos.every(m => !conhecidas.has(chaveMov(m)))) {
-        p = await buscarProcessoPje(proc.numero, proc._indiceFonte, { paginas: PAGINAS_PRIMEIRA, ate }) || p;
+        p = await buscarProcessoPje(proc.numero, proc._indiceFonte, { paginas: PAGINAS_PRIMEIRA, ate, registroSuperior }) || p;
       }
       // Migrado do e-SAJ para o eproc do TJSP: grava o que o e-SAJ tem (inclusive o
       // aviso de migração), mas não marca verificado — dali em diante só o DataJud.
@@ -188,7 +195,8 @@ try {
         ? { nome: tituloProcesso(p.classe), classe: tituloProcesso(p.classe) } : {};
       if (r.ineditos) {
         t.comInedito++; t.ineditos += r.ineditos; t.novos += r.novos.length; t.importantes += r.importantes.length;
-        const rotulo = proc._indiceFonte !== proc.datajud_index ? `${proc.numero} (no STF: ${proc.numero_registro_superior})` : proc.numero;
+        const rotulo = proc._indiceFonte !== proc.datajud_index
+          ? `${proc.numero} (no ${TRIBUNAIS_PJE[proc._indiceFonte].sigla}: ${proc.numero_registro_superior})` : proc.numero;
         relatorio.push(`${rotulo}: ${r.ineditos} andamento(s) inédito(s), ${r.novos.length} novidade(s)` +
           (r.importantes.length ? ` — AVISA: ${r.importantes.map(m => m.nome).join(' | ')}` : ''));
       }
