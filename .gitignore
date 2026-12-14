@@ -1,6 +1,7 @@
 .env.local
 .env
 node_modules
+.claude/settings.local.json
 .vercel
 .DS_Store
 
