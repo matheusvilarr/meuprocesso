@@ -376,6 +376,8 @@ Processo que a fonte não acha, ou acha sem nenhum andamento, **não** é marcad
 TJSP pelo e-SAJ (`lib/fonte-esaj.js`, 1º e 2º grau, HTML aberto): andamento só com data (`soData` em
 `montarNovidadesPje` — dia já coberto pelo DataJud não entra), migrado ao eproc grava mas **não** marca verificado,
 segredo de justiça fica de fora, captcha tira o TJSP da rodada na hora (nunca contornar).
+TJAL pelo mesmo e-SAJ (versão antiga: andamentos já na página do processo; só com `ESAJ_TJAL=1` ou `--so=TJAL`);
+o período do e-SAJ (`tirarDiasDoEsaj`) vale para os dois e conta só andamento **sem hora** — fase do STJ de quem subiu não conta.
 STJ pela API da consulta nova (`lib/fonte-stj.js`, fases com data e hora; só com `FONTE_STJ=1` ou `--so=STJ`):
 acha pelo número único ou pelo AREsp/REsp de `numero_registro_superior`; os que **subiram** ao STJ, como no STF,
 não marcam verificado; segredo/visualização restrita fica de fora. Quando o DataJud voltar:

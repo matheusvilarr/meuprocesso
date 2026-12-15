@@ -4602,13 +4602,15 @@ function _manterMaisNovosQueResposta(salvosDatajud, resposta) {
 }
 
 // Mesma regra do servidor (lib/sync-comum.js → tirarDiasDoEsaj) — mudar nas
-// duas. TJSP: no período que o e-SAJ já cobriu, fica o e-SAJ e o DataJud
-// daqueles dias não entra (decisão de 08/12/2026).
+// duas. TJSP/TJAL: no período que o e-SAJ já cobriu, fica o e-SAJ e o DataJud
+// daqueles dias não entra (decisão de 08/12/2026). e-SAJ = fonte direta sem hora
+// (as fases do STJ de quem subiu também são 'pje', mas têm hora).
 function _tirarDiasDoEsaj(numero, salvos, resposta) {
   const digitos = String(numero || '').replace(/\D/g, '');
-  if (digitos.length !== 20 || digitos.slice(13, 16) !== '826' || !resposta?.length) return resposta || [];
+  if (digitos.length !== 20 || !['826', '802'].includes(digitos.slice(13, 16)) || !resposta?.length) return resposta || [];
   const dia  = m => _chaveMov(m).slice(0, 10);
-  const esaj = (salvos || []).filter(_ehMovPJe).map(dia).filter(Boolean).sort();
+  const doEsaj = m => _ehMovPJe(m) && /T00:00(:00(\.0+)?)?Z?$/.test(String(m.data || ''));
+  const esaj = (salvos || []).filter(doEsaj).map(dia).filter(Boolean).sort();
   if (!esaj.length) return resposta;
   const inicio = esaj[0];
   const datajudSalvo = (salvos || []).filter(m => !_ehMovPJe(m) && !_ehMovDJEN(m)).map(dia).filter(Boolean).sort();
@@ -4695,7 +4697,7 @@ function _movRotina(m, contexto = []) {
   // Publicação vinda do PJe repete o aviso do DJEN — rotina sempre (lib/sync-comum.js)
   if (_ehMovPJe(m) && /^(publicad[oa]\b.*\bem \d|disponibilizad[oa] no dj|expedicao de publicacao)/.test(n)) return true;
   // Rotina de cartório com os nomes do e-SAJ (TJSP) — mesma lista de ROTINA_ESAJ_RE (lib/sync-comum.js)
-  if (_ehMovPJe(m) && /^(certidao de publicacao expedida|remetido ao dje\b|documento juntado|expedido termo( — termo de juntada\b.*)?$|expedido certidao$|certidao de remessa da intimacao|certidao de cartorio expedida|suspensao do prazo|prazo\b|mensagem eletronica.*juntada|certidao de nao (consulta|leitura)|(pedido de|contrarrazoes|emenda|embargos de declaracao|manifestacao|impugnacao|replica)[^—]*juntad[oa]s?\b)/.test(n)) return true;
+  if (_ehMovPJe(m) && /^(ato publicado\b|disponibilizacao no diario da justica eletronico|certidao de publicacao expedida|remetido ao dje\b|documento juntado|expedido termo( — termo de juntada\b.*)?$|expedido certidao$|certidao de remessa da intimacao|certidao de cartorio expedida|suspensao do prazo|prazo\b|mensagem eletronica.*juntada|certidao de nao (consulta|leitura)|(pedido de|contrarrazoes|emenda|embargos de declaracao|manifestacao|impugnacao|replica)[^—]*juntad[oa]s?\b)/.test(n)) return true;
   // Rotina com os nomes das fases do STJ — mesma lista de ROTINA_STJ_RE (lib/sync-comum.js)
   if (_ehMovPJe(m) && /^(disponibilizada intimacao eletronica\b|protocolizada peticao\b|tipo de peticao alterado|ato ordinatorio praticado - (documento|acordao) encaminhad[oa] a publicacao)|\bintimad[oa] eletronicamente da\(o\)/.test(n)) return true;
   if (_ROTINA_RE.some(r => r.test(n))) return true;

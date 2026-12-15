@@ -110,7 +110,7 @@ function diasUteisEntre(de, ate) {
   return n;
 }
 
-async function fonteTribunal(fonte, sigla, indice, filtro, toleranciaDias = 2) {
+async function fonteTribunal(fonte, sigla, indice, filtro, toleranciaDias = 2, lentoMs = LENTO_MS) {
   await medir(fonte, async () => {
     const lista = await candidatos(sigla, filtro);
     if (!lista.length) return { nivel: 'atencao', detalhe: `sem processo do ${sigla} no DJEN para testar` };
@@ -129,7 +129,7 @@ async function fonteTribunal(fonte, sigla, indice, filtro, toleranciaDias = 2) {
     return melhor.atraso <= toleranciaDias
       ? { nivel: 'ok', detalhe: txt }
       : { nivel: 'atencao', detalhe: `${txt} — ${melhor.atraso} dia(s) útil(eis) de atraso (normal até ${toleranciaDias})` };
-  });
+  }, lentoMs);
 }
 
 await fonteTribunal('PJe TJDFT 1º grau', 'TJDFT', 'api_publica_tjdft', n => !/\.0000$/.test(n));
@@ -138,6 +138,9 @@ await fonteTribunal('PJe TRF1 1º grau',  'TRF1',  'api_publica_trf1',  n => !/\
 await fonteTribunal('TJMT',              'TJMT',  'api_publica_tjmt',  () => true, 10);
 // STJ (lib/fonte-stj.js): em 14/12/2026, 7 de 8 processos do DJEN tinham fase do mesmo dia.
 await fonteTribunal('STJ (andamentos)',  'STJ',   'api_publica_stj',   () => true, 1);
+// e-SAJ do TJAL (lib/fonte-esaj.js): em 14/12/2026 a maioria tinha andamento do mesmo dia da publicação;
+// 2 a 6s por processo (página com o histórico todo) — "lento" só acima de 60s.
+await fonteTribunal('e-SAJ TJAL 1º grau', 'TJAL', 'api_publica_tjal', n => !/\.0000$/.test(n), 2, 60000);
 // e-SAJ do TJSP: não dá para usar o DJEN — o processo migrado ao eproc mantém o número e
 // segue publicando lá, então os números recentes do DJEN quase nunca estão ativos no e-SAJ
 // (medido em 07/12/2026). Usa os processos do TJSP da própria base (precisa do .env), os mais

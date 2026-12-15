@@ -19,6 +19,12 @@ captcha). Detalhes que mudam a gravação:
   (nunca contornar) e os admins recebem o alerta.
 - **Só roda com `ESAJ_TJSP=1` no `.env`** (fonte nova: a 1ª gravação é feita à mão, ver abaixo).
 
+**TJAL (e-SAJ, mesmo `lib/fonte-esaj.js`)** — versão antiga do e-SAJ: sem a rota ajax, mas a página do
+processo já traz **todos** os andamentos (1 requisição por processo; 2º grau em `cposg5`). Mesmas regras do
+TJSP (só data, segredo de justiça fica de fora, período do e-SAJ vale quando o DataJud voltar). A busca cria a
+sessão no redirecionamento: o leitor segue o redirecionamento à mão levando o cookie (senão a página trava).
+- **Só roda com `ESAJ_TJAL=1` no `.env`** (mesmo roteiro do TJSP abaixo, com `--so=TJAL`).
+
 **STJ (`lib/fonte-stj.js`)** — fases do processo pela API JSON aberta da consulta nova
 (`consulta-processo.web.stj.jus.br`, a mesma da fila de conversão; sem navegador nem login). Acha pelo
 número único e, se não achar, pelo AREsp/REsp guardado em `numero_registro_superior`. Entram os processos

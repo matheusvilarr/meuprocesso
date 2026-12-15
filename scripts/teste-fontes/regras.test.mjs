@@ -16,7 +16,7 @@ import { mascararCpf } from '../../lib/fonte-comum.js';
 import { dataPjeParaIso } from '../../lib/fonte-pje.js';
 import { dataTjmtParaIso } from '../../lib/fonte-tjmt.js';
 import { lerAndamentosStf } from '../../lib/fonte-stf.js';
-import { lerAndamentosEsaj, cursorSeguinteEsaj } from '../../lib/fonte-esaj.js';
+import { lerAndamentosEsaj, lerAndamentosEmbutidosEsaj, cursorSeguinteEsaj } from '../../lib/fonte-esaj.js';
 import { lerFasesStj, dataStjParaIso, escolherProcessoStj } from '../../lib/fonte-stj.js';
 
 const RAIZ = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -125,11 +125,13 @@ const ESAJ_ROTINA = ['Certidão de Publicação Expedida — Relação: 2034/202
   'Certidão de Remessa da Intimação Para o Portal Eletrônico Expedida', 'Certidão de Cartório Expedida — Certidão - Genérica',
   'Suspensão do Prazo — Prazo referente ao usuário foi alterado para 04/05/2028 devido à alteração da tabela de feriados',
   'Certidão de Não Consulta ao Teor da Informação - Contagem de Prazo do Ato - Expedida', 'Pedido de Habilitação Juntado — Nº Protocolo: X',
-  'Embargos de Declaração Juntados — Nº Protocolo: X', 'Contrarrazões Juntada'];
+  'Embargos de Declaração Juntados — Nº Protocolo: X', 'Contrarrazões Juntada',
+  'Ato Publicado — Relação: 0290/2026 Data da Publicação: 03/09/2026', 'Disponibilização no Diário da Justiça Eletrônico — Relação: 0290/2026 Teor do ato: 1.'];
 const ESAJ_AVISA = ['Expedido Termo — Vistos. 1. Nos termos do artigo 1042, mantenho o quanto decidido. 2. Subam os autos.',
   'Proferidas Outras Decisões não Especificadas — Vistos. Defiro o levantamento', 'Ato Ordinatório - Intimação - Portal',
   'Trânsito em Julgado às partes - com Baixa', 'Processo encaminhado para o STJ (Expedido Certidão)', 'Laudo Pericial Juntado',
-  'Agravo de Instrumento - Acórdão e Demais Peças Juntados - Com Trânsito em Julgado', 'Audiência de Instrução e Julgamento — Data: 27/04/2027'];
+  'Agravo de Instrumento - Acórdão e Demais Peças Juntados - Com Trânsito em Julgado', 'Audiência de Instrução e Julgamento — Data: 27/04/2027',
+  'Ato ordinatório praticado — ATO ORDINATÓRIO Em cumprimento', 'Julgado procedente em parte do pedido — Isto exposto, julgo', 'Mandado devolvido cumprido — OJ - Certidão Positiva'];
 
 test('rotina: nomes do e-SAJ (cartório é rotina; decisão, laudo, intimação pelo portal avisam)', () => {
   for (const nome of ESAJ_ROTINA) assert.equal(movRotina({ nome, _fonte: 'pje' }), true, `devia ser rotina: ${nome}`);
@@ -511,4 +513,36 @@ test('TJSP com DataJud antigo + e-SAJ da pane: só os dias do e-SAJ saem do Data
   // Resposta toda dentro do período do e-SAJ não apaga o DataJud salvo
   assert.deepEqual(montarNovidadesDatajud(proc, [dj(30, 'Conclusão')]).upd.movimentos_recentes.map(m => m.nome),
     ['Remetido ao DJE', 'Certidão de Publicação Expedida', 'Juntada de Petição']);
+});
+
+test('TJAL: período do e-SAJ vale igual ao TJSP; fases do STJ (com hora) de quem subiu não contam como e-SAJ (servidor = navegador)', () => {
+  const numero = '0700123-45.2023.8.02.0001';
+  const stj = (n, nome) => ({ nome, data: `${dia(n)}T15:42:07`, _fonte: 'pje' });
+  const nav = funcoesDoNavegador();
+  // Só fases do STJ salvas: nenhum dia do DataJud do TJAL sai
+  const soStj = [stj(10, 'Conclusos para decisão ao Ministro'), stj(40, 'Distribuído por sorteio')];
+  const resposta = [dj(5, 'Decisão'), dj(10, 'Remessa'), dj(40, 'Remessa')];
+  assert.equal(tirarDiasDoEsaj(numero, soStj, resposta).length, 3, 'servidor: fase do STJ virou período do e-SAJ');
+  const procStj = { numero, created_at: `${dia(300)}T00:00:00`, nome: 'X', notificacao_pendente: false, movimentos_recentes: soStj };
+  assert.ok(nav._atualizacaoDatajud(procStj, { movimentos: resposta }).upd.movimentos_recentes.some(m => m.nome === 'Remessa' && m.data.startsWith(dia(40))),
+    'navegador: fase do STJ virou período do e-SAJ');
+  // e-SAJ do TJAL: o período sai do DataJud, como no TJSP
+  const salvos = [esaj(5, 'Ato Publicado'), esaj(20, 'Despacho de Mero Expediente'), ...soStj];
+  const esperado = ['Ato Publicado', 'Conclusos para decisão ao Ministro', 'Despacho de Mero Expediente', 'Distribuído por sorteio'];
+  assert.deepEqual(mesclarHistorico(salvos, [dj(5, 'Publicação'), dj(20, 'Despacho')], numero).map(m => m.nome), esperado);
+  assert.deepEqual(nav._mesclarHistorico(salvos, [dj(5, 'Publicação'), dj(20, 'Despacho')], numero).map(m => m.nome), esperado);
+});
+
+test('TJAL: andamentos embutidos na página — só a tabela completa (a de "últimas" repete os primeiros)', () => {
+  const linha = (d, t) => `<tr class="fundoClaro containerMovimentacao"><td class="dataMovimentacao">${d}</td><td></td>` +
+    `<td class="descricaoMovimentacao">${t}<br/><span style="">Relação: 0290/2026</span></td></tr>`;
+  const html = `<table id="tabelaUltimasMovimentacoes">${linha('02/09/2026', 'Ato Publicado')}</table>` +
+    `<table id="tabelaTodasMovimentacoes">${linha('02/09/2026', 'Ato Publicado')}${linha('01/09/2026', 'Despacho de Mero Expediente')}</table>`;
+  const m = lerAndamentosEmbutidosEsaj(html);
+  assert.deepEqual(m.map(x => x.nome), ['Ato Publicado — Relação: 0290/2026', 'Despacho de Mero Expediente — Relação: 0290/2026']);
+  assert.equal(m[1].data, '2026-09-01T00:00:00');
+  // 2º grau (linhas movimentacaoProcesso)
+  const h2 = '<table id="tabelaTodasMovimentacoes"><tr class="fundoClaro movimentacaoProcesso"><td class="dataMovimentacaoProcesso">05/11/2026</td>' +
+    '<td></td><td class="descricaoMovimentacaoProcesso">Arquivado Definitivamente</td></tr></table>';
+  assert.deepEqual(lerAndamentosEmbutidosEsaj(h2), [{ nome: 'Arquivado Definitivamente', data: '2026-11-05T00:00:00' }]);
 });
