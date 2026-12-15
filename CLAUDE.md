@@ -355,6 +355,8 @@ Teste rápido das APIs do CNJ a partir do computador local (sem Vercel): `script
 
 - **Antes de publicar:** `node --test scripts/teste-fontes/` — regras de gravação dos andamentos
   (soma sem apagar, duplicata entre fontes, "Novo", rotina, CPF, fuso, servidor = navegador).
+  No Claude Code isso roda sozinho antes de cada `git commit` e bloqueia se falhar
+  (hook em `.claude/settings.json` → `.claude/hooks/testes-antes-do-commit.mjs`).
 - **Diária (agendada):** `saude-fontes.mjs --alertar` — para cada fonte pega um processo real e recente
   no DJEN e confere se responde, formato, frescor e tempo; registra no histórico de execuções
   (`teste-fontes`) e avisa os admins por e-mail quando uma fonte falha.

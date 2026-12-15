@@ -88,7 +88,7 @@ window.FONTES_JURIDICAS = [
     acesso: 'Consulta processual pública de cada TRT; costuma ter captcha',
     status: 'precisa-acesso', prioridade: null,
     onde: null,
-    proximo: 'Testado 02/12/2026: dados básicos abertos (pje-consulta-api), mas os andamentos exigem resolver um captcha ("desafio" de imagem) — só por via oficial (MNI/portal do CNJ).',
+    proximo: 'Retestado 15/12/2026 (TRT2, TRT9, TRT15): dados básicos abertos (pje-consulta-api), mas os andamentos exigem resolver um captcha ("desafio" de imagem); TRT1 e TRT3 já barram na entrada com "Human Verification" — só por via oficial (MNI/portal do CNJ).',
     url: 'https://pje.trt10.jus.br/consultaprocessual/',
   },
   {
@@ -233,7 +233,7 @@ window.TRIBUNAIS_ESTADUAIS = [
   { sigla: 'TJCE',  uf: 'CE', indice: 'api_publica_tjce',  sistema: 'e-SAJ + PJe (criminal migrou para o PJe em 2026)', status: 'precisa-acesso', obs: 'Testado 01/12/2026: PJe (criminal) antigo com reCAPTCHA — precisa de MNI ou login no portal nacional' },
   { sigla: 'TJDFT', uf: 'DF', indice: 'api_publica_tjdft', sistema: 'PJe',    status: 'worker-pronto', obs: 'scripts/worker-pje — falta o .env e revisar a simulação' },
   { sigla: 'TJES',  uf: 'ES', indice: 'api_publica_tjes',  sistema: 'PJe',    status: 'precisa-acesso', obs: 'Testado 01/12/2026: a consulta pública redireciona para o portal nacional do CNJ (PDPJ), que exige login' },
-  { sigla: 'TJGO',  uf: 'GO', indice: 'api_publica_tjgo',  sistema: 'Projudi', status: 'precisa-acesso', obs: 'Testado 02/12/2026: Projudi com reCAPTCHA na busca — via oficial (MNI/portal do CNJ)' },
+  { sigla: 'TJGO',  uf: 'GO', indice: 'api_publica_tjgo',  sistema: 'Projudi', status: 'precisa-acesso', obs: 'Retestado 15/12/2026: Projudi com reCAPTCHA e Cloudflare Turnstile na busca — via oficial (MNI/portal do CNJ)' },
   { sigla: 'TJMA',  uf: 'MA', indice: 'api_publica_tjma',  sistema: 'PJe',    status: 'precisa-acesso', obs: 'Testado 01/12/2026: PJe antigo com reCAPTCHA — precisa de MNI ou login no portal nacional' },
   { sigla: 'TJMT',  uf: 'MT', indice: 'api_publica_tjmt',  sistema: 'PJe (consulta pelo portal próprio do TJMT)', status: 'worker-pronto', obs: 'Testado 01/12/2026: API aberta do portal consultaprocessual (lib/fonte-tjmt.js), no worker do PJe — falta o .env. Medido 02/12: o portal fica 5 a 11 dias atrás do DJEN' },
   { sigla: 'TJMS',  uf: 'MS', indice: 'api_publica_tjms',  sistema: 'e-SAJ',  status: 'precisa-acesso', obs: 'Testado 02/12/2026: e-SAJ com reCAPTCHA — via oficial (MNI/portal do CNJ)' },
