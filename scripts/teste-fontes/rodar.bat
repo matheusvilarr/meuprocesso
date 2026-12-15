@@ -5,7 +5,7 @@ chcp 65001 >nul
 cd /d "%~dp0..\.."
 set NODE_NO_WARNINGS=1
 echo === 1. Regras de gravacao ===
-node --test scripts/teste-fontes/
+node --test "scripts/teste-fontes/*.test.mjs"
 set REGRAS=%ERRORLEVEL%
 echo.
 echo === 2. Saude das fontes ===

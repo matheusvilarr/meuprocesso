@@ -5,7 +5,7 @@ Duas partes:
 1. **Regras de gravação** (`regras.test.mjs`, sem rede nem banco) — o que já deu problema ou foi
    decidido: somar andamentos sem apagar, não duplicar entre fontes, "Novo" só do que é recente,
    publicação do PJe como rotina, CPF mascarado, fuso do TJMT, e servidor e navegador iguais.
-   **Rodar antes de publicar:** `node --test scripts/teste-fontes/`
+   **Rodar antes de publicar:** `node --test "scripts/teste-fontes/*.test.mjs"`
 
 2. **Saúde das fontes** (`saude-fontes.mjs`, online) — para cada fonte (DJEN, DataJud, PJe TJDFT 1º e 2º
    grau, PJe TRF1 1º grau, TJMT) pega um processo **real e recente no DJEN** (nenhum número fixo no código;

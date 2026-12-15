@@ -1,5 +1,5 @@
 // Testes das regras de gravação dos andamentos (sem rede, sem banco).
-// Rodar antes de publicar: node --test scripts/teste-fontes/
+// Rodar antes de publicar: node --test "scripts/teste-fontes/*.test.mjs"
 //
 // Cobrem o que já deu problema ou foi decidido com o Lucas/Matheus:
 // soma sem apagar, duplicata entre fontes, "Novo" só do que é recente,

@@ -17,7 +17,7 @@ concurrency:
 
 jobs:
   regras:
-    name: node --test scripts/teste-fontes/
+    name: node --test "scripts/teste-fontes/*.test.mjs"
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -27,4 +27,4 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci --no-audit --no-fund
-      - run: node --test scripts/teste-fontes/
+      - run: node --test "scripts/teste-fontes/*.test.mjs"

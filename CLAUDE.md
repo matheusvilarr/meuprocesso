@@ -353,7 +353,7 @@ Teste rápido das APIs do CNJ a partir do computador local (sem Vercel): `script
 
 ## Rotina de teste das fontes (`scripts/teste-fontes/`)
 
-- **Antes de publicar:** `node --test scripts/teste-fontes/` — regras de gravação dos andamentos
+- **Antes de publicar:** `node --test "scripts/teste-fontes/*.test.mjs"` — regras de gravação dos andamentos
   (soma sem apagar, duplicata entre fontes, "Novo", rotina, CPF, fuso, servidor = navegador).
   No Claude Code isso roda sozinho antes de cada `git commit` e bloqueia se falhar
   (hook em `.claude/settings.json` → `.claude/hooks/testes-antes-do-commit.mjs`).
