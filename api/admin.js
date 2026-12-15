@@ -3,7 +3,7 @@ import crypto from 'crypto';
 import { repararDatajudIndex, sincronizarDatajud } from './cron/sincronizar.js';
 import emailHandler from './cron/verificar-atualizacoes.js';
 import djenCadernosHandler from '../lib/djen-cadernos.js';
-import { ehMovDJEN, abrirExecucao, fecharExecucao, registrarEnvio } from '../lib/sync-comum.js';
+import { ehMovDJEN, abrirExecucao, fecharExecucao, registrarEnvio, INDICES_FORA_DO_DATAJUD } from '../lib/sync-comum.js';
 
 const SUPA_URL         = 'https://ctsjhsdblallguftycqs.supabase.co';
 const SUPA_SERVICE_KEY = process.env.SUPABASE_SERVICE_KEY;
@@ -735,6 +735,7 @@ async function acaoSincronizarProcessos(req, res, admin, adminUser) {
   let q = admin.from('processos')
     .select('id, user_id, numero, nome, area, historico, datajud_index, movimentos_hash, movimentos_recentes, notificacao_pendente, novos_movimentos, sync_falhas, created_at')
     .not('datajud_index', 'is', null)
+    .not('datajud_index', 'in', `(${INDICES_FORA_DO_DATAJUD.join(',')})`)
     .neq('status', 'Arquivado')
     .order('sync_ultima_tentativa', { ascending: true, nullsFirst: true });
   if (userId) q = q.eq('user_id', userId);
@@ -766,7 +767,10 @@ async function acaoSincronizarProcessos(req, res, admin, adminUser) {
   let emailsDisparados = 0;
   if (comNovidade > 0) {
     const cronSecret = process.env.CRON_SECRET;
-    const fakeReq = { headers: { authorization: cronSecret ? `Bearer ${cronSecret}` : '' }, query: {} }; // tipo auto-detectado pela hora atual
+    // 'instant', igual ao cron do DataJud: só o e-mail das novidades que acabaram de
+    // chegar. Sem tipo, a hora escolhia o resumo do horário (morning/afternoon/evening)
+    // e o clique fora de hora mandava o resumo agendado antes do tempo.
+    const fakeReq = { headers: { authorization: cronSecret ? `Bearer ${cronSecret}` : '' }, query: { tipo: 'instant' } };
     let emailResult = null;
     const fakeRes = {
       status(c) { return this; },

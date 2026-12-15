@@ -3841,11 +3841,19 @@ function _indiceDoNumero(numero) {
   if (seg === '3') return 'api_publica_stj';
   if (seg === '7') return 'api_publica_stm';
   if (seg === '4' && tr >= 1 && tr <= 6)  return `api_publica_trf${tr}`;
+  if (seg === '5' && tr === 0)            return 'api_publica_tst';
   if (seg === '5' && tr >= 1 && tr <= 24) return `api_publica_trt${tr}`;
+  if (seg === '6' && tr === 0)            return 'api_publica_tse';
   if (seg === '6') return _UF_TRE[tr] ? `api_publica_tre-${_UF_TRE[tr]}` : null;
   if (seg === '8') return _UF_TJ[tr] ? (_UF_TJ[tr] === 'dft' ? 'api_publica_tjdft' : `api_publica_tj${_UF_TJ[tr]}`) : null;
   if (seg === '9') return { 13: 'api_publica_tjmmg', 21: 'api_publica_tjmrs', 26: 'api_publica_tjmsp' }[tr] || null;
   return null;
+}
+
+// Mesma regra do servidor (lib/sync-comum.js → temDatajud): o STF não está na
+// API pública do DataJud — o índice é só etiqueta do tribunal, nunca consultado.
+function _temDatajud(index) {
+  return /^api_publica_[a-z0-9-]+$/.test(String(index || '')) && index !== 'api_publica_stf';
 }
 
 // Acréscimo/remoção em lista jsonb (anotações, comentários) feito pelo banco,
@@ -4849,14 +4857,16 @@ function _atualizacaoDatajud(proc, resultado) {
   const importadoEm = (proc.created_at || '').slice(0, 10);
   const limite30d   = new Date(Date.now() - 30 * 86400000).toISOString().slice(0, 10);
   const hoje        = new Date().toLocaleDateString('sv');
-  const novos = anteriores.length
-    ? movs.filter(m => {
-        const dia = String(m.data || '').slice(0, 10);
-        return !conhecidas.has(_chaveMov(m)) && dia && dia >= limite30d && (!importadoEm || dia >= importadoEm)
-          && !_minutosEquivalentes(m).some(k => minutosPje.has(k))    // já chegou pelo PJe
-          && (!diaFonteDireta || dia > diaFonteDireta);               // mesma regra do servidor (STF só tem data)
-      }).map(m => ({ ...m, _detectadoEm: hoje }))
-    : [];
+  // Primeira sincronização (nenhum andamento do DataJud salvo): só o mais recente
+  // pode contar como novidade — mesma regra do servidor (montarNovidadesDatajud).
+  // Até 15/12/2026 o navegador não avisava nada nesse caso e o servidor avisava.
+  const novos = (anteriores.length ? movs.filter(m => !conhecidas.has(_chaveMov(m))) : movs.slice(0, 1))
+    .filter(m => {
+      const dia = String(m.data || '').slice(0, 10);
+      return dia && dia >= limite30d && (!importadoEm || dia >= importadoEm)
+        && !_minutosEquivalentes(m).some(k => minutosPje.has(k))    // já chegou pelo PJe
+        && (!diaFonteDireta || dia > diaFonteDireta);               // mesma regra do servidor (STF só tem data)
+    }).map(m => ({ ...m, _detectadoEm: hoje }));
   for (const m of novos) chegada.set(_chaveMov(m), hoje);
 
   const minutosDatajud = new Set(movs.flatMap(_minutosEquivalentes));
@@ -4929,7 +4939,7 @@ async function _sincronizarTodos() {
 
   const agora = Date.now();
   const procs = (window._processosDB || []).filter(p =>
-    p.datajud_index && p.numero && !window._sharedSet?.[p.id] &&
+    _temDatajud(p.datajud_index) && p.numero && !window._sharedSet?.[p.id] &&
     !(p.ultima_verificacao && agora - new Date(p.ultima_verificacao).getTime() < SYNC_PULAR_RECENTE_MS)
   );
   if (!procs.length) return;

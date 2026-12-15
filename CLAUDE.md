@@ -419,7 +419,13 @@ do escritório. Motivo: a API do DJEN limita/bloqueia por IP e região, e a Verc
 - **Chave da API:** é pública (wiki do CNJ) e o CNJ troca sem aviso — em 12/2026 a anterior foi
   invalidada e tudo respondia 401 ("api key ... has been invalidated"). Fica num lugar só:
   `chaveDatajud()` / `DATAJUD_CHAVE_PUBLICA` em `lib/sync-comum.js`; `DATAJUD_API_KEY` (Vercel e
-  `.env` dos workers) vale mais. O teste diário das fontes avisa quando ela é invalidada.
+  `.env` dos workers) vale mais. O teste diário das fontes avisa quando ela é invalidada, e o cron
+  manda o alerta próprio "DataJud recusou a chave de acesso" quando toda a rodada volta 401/403.
+- **Índices** (conferidos na API em 15/12/2026): o mapa é `datajudIndexFromNumero` (`lib/sync-comum.js`)
+  = `_indiceDoNumero` (dashboard.js), e `api/buscar-processo.js` usa o do servidor. TST (J=5, TR 00) e
+  TSE (J=6, TR 00) existem; **o STF não existe na API pública** (`api_publica_stf` = 404): o índice fica
+  como etiqueta (o worker do PJe acha o STF por ele), mas `temDatajud` / `_temDatajud` o tiram do cron,
+  do botão do admin, da tela, da fila STJ e da data de distribuição do DJEN. 404 de índice não conta no disjuntor.
 
 - O DataJud sobrecarregado responde 429, 504 após 60s, **ou 200 com a busca pela metade**
   (`_shards.failed > 0`, `timed_out`). Resposta parcial é **erro**, nunca "não encontrado"

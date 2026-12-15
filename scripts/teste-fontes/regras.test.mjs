@@ -11,7 +11,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { montarNovidadesPje, montarNovidadesDatajud, movRotina, silenciarNovidadesPje, mesclarHistorico, tirarDiasDoEsaj } from '../../lib/sync-comum.js';
+import { montarNovidadesPje, montarNovidadesDatajud, movRotina, silenciarNovidadesPje, mesclarHistorico, tirarDiasDoEsaj, datajudIndexFromNumero, temDatajud } from '../../lib/sync-comum.js';
 import { mascararCpf } from '../../lib/fonte-comum.js';
 import { dataPjeParaIso } from '../../lib/fonte-pje.js';
 import { dataTjmtParaIso } from '../../lib/fonte-tjmt.js';
@@ -545,4 +545,51 @@ test('TJAL: andamentos embutidos na página — só a tabela completa (a de "úl
   const h2 = '<table id="tabelaTodasMovimentacoes"><tr class="fundoClaro movimentacaoProcesso"><td class="dataMovimentacaoProcesso">05/11/2026</td>' +
     '<td></td><td class="descricaoMovimentacaoProcesso">Arquivado Definitivamente</td></tr></table>';
   assert.deepEqual(lerAndamentosEmbutidosEsaj(h2), [{ nome: 'Arquivado Definitivamente', data: '2026-11-05T00:00:00' }]);
+});
+
+// ── Índices do DataJud (revisão de 15/12/2026, conferidos na API) ──
+test('índice do DataJud pelo número: TST/TSE existem, STF não é consultado (servidor = navegador)', () => {
+  const linhas = fs.readFileSync(path.join(RAIZ, 'js', 'dashboard.js'), 'utf8').split(/\r?\n/);
+  const a = linhas.findIndex(l => /^const _UF_TRE = /.test(l));
+  const c = linhas.findIndex(l => /^function _temDatajud\(/.test(l));
+  const d = linhas.findIndex((l, j) => j > c && l === '}');
+  assert.ok(a >= 0 && c > a && d > c, 'funções do navegador não encontradas — mudaram de nome?');
+  const { _indiceDoNumero, _temDatajud } = new Function(linhas.slice(a, d + 1).join('\n') + '; return { _indiceDoNumero, _temDatajud };')();
+
+  const casos = {
+    '0000001-00.2026.5.00.0000': 'api_publica_tst',
+    '0000001-00.2026.6.00.0000': 'api_publica_tse',
+    '0000001-00.2026.6.07.0000': 'api_publica_tre-df',
+    '0000001-00.2026.8.07.0001': 'api_publica_tjdft',
+    '0000001-00.2026.8.26.0100': 'api_publica_tjsp',
+    '0000001-00.2026.5.02.0000': 'api_publica_trt2',
+    '0000001-00.2026.3.00.0000': 'api_publica_stj',
+    '0000001-00.2026.1.00.0000': 'api_publica_stf',
+    '0000001-00.2026.9.26.0000': 'api_publica_tjmsp',
+    '00000010020268070001':      'api_publica_tjdft',   // sem máscara
+    '0000001-00.2026.2.00.0000': null,                  // CNJ: sem índice
+  };
+  for (const [numero, esperado] of Object.entries(casos)) {
+    assert.equal(datajudIndexFromNumero(numero), esperado, `servidor: ${numero}`);
+    assert.equal(_indiceDoNumero(numero), esperado, `navegador: ${numero}`);
+  }
+  for (const [index, esperado] of [['api_publica_tjsp', true], ['api_publica_tre-df', true], ['api_publica_stf', false],
+                                    [null, false], ['api_publica_tjsp/_search?x', false], ['../x', false]]) {
+    assert.equal(temDatajud(index), esperado, `servidor: ${index}`);
+    assert.equal(_temDatajud(index), esperado, `navegador: ${index}`);
+  }
+});
+
+test('DataJud, 1ª sincronização (só DJEN salvo): só o andamento mais recente pode avisar — servidor = navegador', () => {
+  const procSoDjen = { movimentos_recentes: [{ nome: 'DJEN — Intimação', data: `${dia(20)}T00:00:00`, _fonte: 'djen' }],
+    created_at: `${dia(25)}T00:00:00`, notificacao_pendente: false, novos_movimentos: [], nome: 'X', numero: '1' };
+  const resposta = [
+    { nome: 'Decisão interlocutória', data: `${dia(3)}T10:00:00` },
+    { nome: 'Audiência designada',    data: `${dia(8)}T10:00:00` },
+  ];
+  const srv = montarNovidadesDatajud(procSoDjen, resposta);
+  const nav = funcoesDoNavegador()._atualizacaoDatajud(procSoDjen, { movimentos: resposta });
+  assert.deepEqual(srv.novos.map(m => m.nome), ['Decisão interlocutória']);
+  assert.deepEqual(nav.novos.map(m => m.nome), srv.novos.map(m => m.nome), 'navegador diverge do servidor na 1ª sincronização');
+  assert.ok(nav.upd.movimentos_recentes.some(m => m.nome === 'DJEN — Intimação'), 'navegador apagou o DJEN');
 });

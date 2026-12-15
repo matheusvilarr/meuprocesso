@@ -4,7 +4,7 @@
 // na prática só a busca por número retorna resultado)
 
 import { createClient } from '@supabase/supabase-js';
-import { movimentosDosHits, corrigirMojibake as mj, chaveDatajud } from '../lib/sync-comum.js';
+import { movimentosDosHits, corrigirMojibake as mj, chaveDatajud, datajudIndexFromNumero, temDatajud } from '../lib/sync-comum.js';
 
 const SUPA_URL      = 'https://ctsjhsdblallguftycqs.supabase.co';
 const SUPA_ANON_KEY = 'sb_publishable_i2UzINt5Xv1QthMl1M0Tgw_iNkiO0K1';
@@ -32,7 +32,13 @@ export default async function handler(req, res) {
 
   if (!(await exigirLogin(req, res))) return;
 
-  const { tipo = 'numero', numero, q, tribunal, uf } = req.query;
+  const { tipo = 'numero', numero, q, uf } = req.query;
+  // O tribunal vai no caminho da URL do DataJud: só nome de índice, nada de
+  // "/" ou "?" que mudaria o endereço consultado com a nossa chave.
+  const tribunal = req.query.tribunal ? String(req.query.tribunal) : '';
+  if (tribunal && !/^api_publica_[a-z0-9-]+$/.test(tribunal)) {
+    return res.status(400).json({ erro: 'Tribunal inválido.' });
+  }
 
   const DATAJUD_KEY = chaveDatajud();
 
@@ -42,12 +48,19 @@ export default async function handler(req, res) {
       return res.status(400).json({ erro: 'Informe o número do processo no formato CNJ.' });
     }
 
-    const numeroLimpo    = numero.replace(/[.\-\/ ]/g, '');
-    const tribunalIndex  = tribunal || detectarTribunal(numero.trim());
+    // Só os dígitos: com ou sem máscara. Antes, os 20 dígitos corridos davam
+    // "Tribunal não identificado" — o índice era tirado da máscara.
+    const numeroLimpo    = numero.replace(/\D/g, '');
+    const tribunalIndex  = tribunal || datajudIndexFromNumero(numeroLimpo);
 
     if (!tribunalIndex) {
       return res.status(422).json({
         erro: 'Tribunal não identificado. Verifique o formato: 0000000-00.0000.0.00.0000'
+      });
+    }
+    if (!temDatajud(tribunalIndex)) {
+      return res.status(404).json({
+        erro: 'O STF não está na base pública do CNJ (DataJud). Cadastre o processo manualmente — os andamentos do STF são acompanhados direto pelo portal do tribunal.'
       });
     }
 
@@ -177,6 +190,11 @@ function erroDetalhe(hits) {
   if ([502, 503, 504].includes(hits.status) || (hits.status === 0 && /timeout|aborted/i.test(bruto))) {
     return 'O CNJ (DataJud) está muito lento agora e não respondeu a tempo. Tente de novo em alguns minutos — o monitoramento automático continua tentando sozinho.';
   }
+  // 12/2026: o CNJ invalidou a chave pública sem aviso e o advogado via o texto
+  // técnico do Elasticsearch. A troca é nossa (DATAJUD_CHAVE_PUBLICA).
+  if (hits.status === 401 || hits.status === 403) {
+    return 'O CNJ (DataJud) recusou a consulta do Meu Processo. Já estamos cuidando disso — tente de novo mais tarde.';
+  }
   const shardReason = hits.detail?.error?.failed_shards?.[0]?.reason?.reason;
   const rootReason  = hits.detail?.error?.root_cause?.[0]?.reason;
   const topReason   = hits.detail?.error?.reason;
@@ -270,33 +288,3 @@ function formatarNumero(num) {
   if (s.length !== 20) return num;
   return `${s.slice(0,7)}-${s.slice(7,9)}.${s.slice(9,13)}.${s.slice(13,14)}.${s.slice(14,16)}.${s.slice(16)}`;
 }
-
-function detectarTribunal(numero) {
-  const match = numero.match(/\d{7}-\d{2}\.\d{4}\.(\d)\.(\d{2})\.\d{4}/);
-  if (!match) return null;
-  const j = match[1], tt = parseInt(match[2], 10);
-  switch (j) {
-    case '1': return 'api_publica_stf';
-    case '3': return 'api_publica_stj';
-    case '4': return tt >= 1 && tt <= 6  ? `api_publica_trf${tt}` : null;
-    case '5': return tt >= 1 && tt <= 24 ? `api_publica_trt${tt}` : null;
-    case '6': return ESTADOS[tt] ? `api_publica_tre-${ESTADOS[tt]}` : null;
-    // J=7 é a Justiça Militar da União (STM); J=9 é a Justiça Militar Estadual,
-    // que só existe em MG (13), RS (21) e SP (26).
-    case '7': return 'api_publica_stm';
-    case '8': return tt === 7 ? 'api_publica_tjdft' : (ESTADOS[tt] ? `api_publica_tj${ESTADOS[tt]}` : null);
-    case '9':
-      if (tt === 13) return 'api_publica_tjmmg';
-      if (tt === 21) return 'api_publica_tjmrs';
-      if (tt === 26) return 'api_publica_tjmsp';
-      return null;
-    default:  return null;
-  }
-}
-
-const ESTADOS = {
-  1:'ac',2:'al',3:'ap',4:'am',5:'ba',6:'ce',7:'df',
-  8:'es',9:'go',10:'ma',11:'mt',12:'ms',13:'mg',14:'pa',
-  15:'pb',16:'pr',17:'pe',18:'pi',19:'rj',20:'rn',21:'rs',
-  22:'ro',23:'rr',24:'sc',25:'se',26:'sp',27:'to'
-};

@@ -25,6 +25,7 @@ import {
   abrirExecucao, fecharExecucao, enviarEmail, cabecalho, rodape, btnDashboard,
   inferirTratamento, usuariosComAcesso, enviarAvisoReativacao, normalizarNumeroSuperior,
   montarNovidadesDatajud, gravarComNovidades, alertarAdmins, areaParaCorrigir, mesclarHistorico, chaveDatajud,
+  temDatajud, INDICES_FORA_DO_DATAJUD,
 } from '../../lib/sync-comum.js';
 
 const SUPA_URL         = 'https://ctsjhsdblallguftycqs.supabase.co';
@@ -42,7 +43,7 @@ const STJ_FILA_SECRET  = process.env.STJ_FILA_SECRET;
 
 const ESTADOS_SIGLAS = ['ac','al','ap','am','ba','ce','df','es','go','ma','mt','ms','mg','pa','pb','pr','pe','pi','rj','rn','rs','ro','rr','sc','se','sp','to'];
 const TODOS_TRIBUNAIS = [
-  'api_publica_stf', 'api_publica_stj',
+  'api_publica_stj', 'api_publica_tst', 'api_publica_tse',
   ...[1,2,3,4,5,6].map(n => `api_publica_trf${n}`),
   ...Array.from({ length: 24 }, (_, i) => `api_publica_trt${i + 1}`),
   ...ESTADOS_SIGLAS.filter(s => s !== 'df').map(s => `api_publica_tre-${s}`),
@@ -168,6 +169,7 @@ async function rodarDatajud(admin, res, hoje) {
     .select('id, user_id, numero, nome, apelido, area, historico, datajud_index, movimentos_hash, movimentos_recentes, notificacao_pendente, novos_movimentos, sync_falhas, created_at')
     .not('numero', 'is', null)
     .not('datajud_index', 'is', null)
+    .not('datajud_index', 'in', `(${INDICES_FORA_DO_DATAJUD.join(',')})`)
     .neq('status', 'Arquivado')
     .or(`ultima_verificacao.is.null,ultima_verificacao.lte.${limite20h}`)
     .order('sync_ultima_tentativa', { ascending: true, nullsFirst: true })
@@ -187,22 +189,32 @@ async function rodarDatajud(admin, res, hoje) {
   const { count: filaTotal } = await admin.from('processos')
     .select('id', { count: 'exact', head: true })
     .not('numero', 'is', null).not('datajud_index', 'is', null).neq('status', 'Arquivado')
+    .not('datajud_index', 'in', `(${INDICES_FORA_DO_DATAJUD.join(',')})`)
     .or(`ultima_verificacao.is.null,ultima_verificacao.lte.${limite20h}`);
 
   await fecharExecucao(admin, execId, {
     inicioMs: startAt,
     fila: filaTotal ?? null,
     processados: r.tentados,
-    resultados: { novos: r.novos, verificados: r.verificados, falhas: r.falhas, naoTentados: r.naoTentados, disjuntor: r.disjuntor, reparados },
+    resultados: { novos: r.novos, verificados: r.verificados, falhas: r.falhas, naoTentados: r.naoTentados, disjuntor: r.disjuntor, chaveRecusada: r.chaveRecusada, reparados },
     // Aparece no histórico de execuções do painel — antes uma pane do DataJud
     // passava como execução normal.
-    erro: r.disjuntor ? `DataJud fora do ar: parou após ${LOTE_DATAJUD_FALHAS_PARAR} lotes seguidos sem resposta (60s sem responder, erro 5xx, rede ou chave recusada); ${r.naoTentados} processo(s) ficaram para a próxima execução` : null,
+    erro: r.chaveRecusada && r.verificados === 0
+      ? `DataJud recusou a chave de acesso (401/403) — trocar DATAJUD_CHAVE_PUBLICA; ${r.naoTentados} processo(s) ficaram para a próxima execução`
+      : r.disjuntor ? `DataJud fora do ar: parou após ${LOTE_DATAJUD_FALHAS_PARAR} lotes seguidos sem resposta (60s sem responder, erro 5xx, rede ou chave recusada); ${r.naoTentados} processo(s) ficaram para a próxima execução` : null,
   });
 
   // Nenhuma consulta deu certo nesta execução (disjuntor, ou poucos lotes e
   // todos falharam): os admins ficam sabendo na hora, não quando abrirem o painel.
   // (falhas, não "tentados": processo cadastrado hoje é "pulado" e não pode disparar alerta)
-  if (r.disjuntor || (r.falhas > 0 && r.verificados === 0)) {
+  // Chave recusada (401/403) tem alerta próprio: a solução é nossa, não esperar o CNJ.
+  // Em 12/2026 o alerta genérico ("sem responder") demorou a ser lido como troca de chave.
+  if (r.chaveRecusada && r.verificados === 0) {
+    await alertarAdmins(admin, 'datajud-chave', 'DataJud recusou a chave de acesso (401)',
+      'Todas as consultas ao DataJud desta execução foram recusadas com 401/403 — em geral o CNJ trocou a chave pública da API. ' +
+      'Copiar a chave nova da wiki do DataJud (datajud-wiki.cnj.jus.br/api-publica/acesso), trocar DATAJUD_CHAVE_PUBLICA em lib/sync-comum.js e publicar ' +
+      '(se houver DATAJUD_API_KEY na Vercel, ela vale mais — atualizar ou apagar).');
+  } else if (r.disjuntor || (r.falhas > 0 && r.verificados === 0)) {
     await alertarAdmins(admin, 'datajud', 'DataJud (CNJ) sem responder',
       `Na execução das ${new Date().toLocaleTimeString('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit' })}, ` +
       `${r.verificados ? `só ${r.verificados} processo(s) foram verificados` : 'nenhuma consulta ao DataJud deu certo'}: ${r.falhas} processo(s) com erro e ${r.naoTentados} que ficaram para a próxima execução` +
@@ -342,7 +354,7 @@ async function buscarLoteDatajud(index, numeros) {
 
 // Também usada pelo botão "Sincronizar processos" do painel admin.
 export async function sincronizarDatajud(processos, admin, hoje, startAt = Date.now()) {
-  const com_datajud = processos.filter(p => p.datajud_index);
+  const com_datajud = processos.filter(p => temDatajud(p.datajud_index));
 
   // Agrupa por tribunal e quebra em lotes — 1 requisição por lote, não por processo.
   const porTribunal = new Map();
@@ -377,6 +389,7 @@ export async function sincronizarDatajud(processos, admin, hoje, startAt = Date.
   const fimJanela = startAt + JANELA_INICIAR_MS;
   let falhasSeguidas = 0;
   let disjuntor = false;
+  let chaveRecusada = false;
   await comPool(lotesParaBuscar, LOTE_DATAJUD_CONCORRENCIA, fimJanela, async (lote) => {
     let hits;
     for (let tentativa = 0; ; tentativa++) {
@@ -393,14 +406,18 @@ export async function sincronizarDatajud(processos, admin, hoje, startAt = Date.
         // 429 e resposta parcial voltam rápido: novas tentativas depois de uma
         // pausa curta, se ainda couber na janela. Timeout e 504 não — já
         // custaram 60s.
-        const saturado = classificarErroDatajud(e).tipo === 'cnj-saturado';
+        const { tipo } = classificarErroDatajud(e);
+        const saturado = tipo === 'cnj-saturado';
+        if (tipo === 'cnj-bloqueio') chaveRecusada = true;
         const espera = LOTE_DATAJUD_ESPERAS_429_MS[tentativa];
         if (saturado && espera != null && Date.now() + espera < fimJanela && !disjuntor) {
           await new Promise(r => setTimeout(r, espera));
           continue;
         }
         for (const n of lote.numeros) mapaResultados.set(n, e);
-        if (!saturado && ++falhasSeguidas >= LOTE_DATAJUD_FALHAS_PARAR) disjuntor = true;
+        // Índice inexistente (404) é problema daquele tribunal, não do CNJ inteiro:
+        // volta na hora e não pesa no DataJud — não conta para o disjuntor.
+        if (!saturado && tipo !== 'indice' && ++falhasSeguidas >= LOTE_DATAJUD_FALHAS_PARAR) disjuntor = true;
         return;
       }
     }
@@ -436,6 +453,7 @@ export async function sincronizarDatajud(processos, admin, hoje, startAt = Date.
     naoTentados: resultados.filter(r => r === 'nao-tentado').length,
     tentados:   resultados.filter(r => r !== 'nao-tentado').length,
     disjuntor,
+    chaveRecusada,
     resultados,
   };
 }
@@ -667,7 +685,9 @@ async function rodarFilaStj(admin, res) {
       const index  = datajudIndexFromNumero(numero);
       if (!index) throw new Error('Número único resolvido não tem índice DataJud reconhecido.');
 
-      const hits = await buscarNoDatajud(index, numero);
+      // STF não está no DataJud: entra com o número certo, sem dados de lá
+      // (os andamentos vêm do portal do STF, pelo worker do PJe).
+      const hits = temDatajud(index) ? await buscarNoDatajud(index, numero) : [];
       // Processo pode ser recente demais pro DataJud já ter indexado — isso
       // não invalida a resolução do número no STJ (que veio direto do site do
       // tribunal). Em vez de desistir, grava o número certo mesmo sem dados
