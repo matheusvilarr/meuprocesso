@@ -1,0 +1,30 @@
+# Regras de gravação dos andamentos (scripts/teste-fontes/) a cada push e pull request.
+# Push na main = deploy na Vercel: isto não bloqueia o deploy, mas avisa por e-mail
+# (o GitHub manda para quem fez o push) quando um commit quebrou uma regra.
+name: Testes das fontes
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: testes-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  regras:
+    name: node --test scripts/teste-fontes/
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: node --test scripts/teste-fontes/
