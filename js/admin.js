@@ -1149,6 +1149,7 @@ function renderSincronizacoes() {
   `;
 
   renderSyncErros(_adminData.cronErros || []);
+  renderErrosNavegador(_adminData.errosNavegador || []);
 }
 
 // Explicação em linguagem simples para os erros mais comuns
@@ -1222,6 +1223,60 @@ function renderSyncErros(erros) {
                 ${g.tribunais.size > 1 ? `<div style="font-size:11px;color:#6b6b63;margin-top:3px;">Tribunais: ${esc([...g.tribunais].sort().join(', '))}</div>` : ''}
                 ${g.ips.size ? `<div style="font-size:11px;color:#6b6b63;margin-top:3px;"><i class="ti ti-world"></i> IP(s) recusado(s): ${esc([...g.ips].join(' · '))}</div>` : ''}
                 ${expl ? `<div style="font-size:11px;color:#6b6b63;margin-top:3px;"><i class="ti ti-bulb"></i> ${esc(expl)}</div>` : ''}
+              </td>
+              <td style="font-weight:600;">${g.n}</td>
+              <td style="font-size:12px;" title="${esc(nomes.join(', '))}">${g.usuarios.size ? `${g.usuarios.size}${nomes.length ? ' · ' + esc(nomes.slice(0, 2).join(', ')) + (nomes.length > 2 ? '…' : '') : ''}` : '—'}</td>
+              <td style="font-size:12px;white-space:nowrap;">${tempoRelativo(g.ultima)}</td>
+            </tr>`;
+          }).join('')}
+        </tbody>
+      </table>
+    </div>
+  `;
+}
+
+// Erros de JavaScript na tela do advogado (js/registro-erros.js → error_log 'navegador')
+function renderErrosNavegador(erros) {
+  const wrap = document.getElementById('navegador-erros-wrap');
+  if (!wrap) return;
+  if (!erros.length) {
+    wrap.innerHTML = '<div class="saude-alerta alerta-ok"><i class="ti ti-circle-check"></i><div><strong>Nenhum erro na tela dos advogados nos últimos 14 dias</strong></div></div>';
+    return;
+  }
+
+  const grupos = new Map();
+  for (const e of erros) {
+    const d = e.detalhes || {};
+    const padrao = String(e.mensagem || '').replace(/\d[\d.\-/]*/g, '#').replace(/\s+/g, ' ').trim().slice(0, 200);
+    const local  = d.arquivo ? `${d.arquivo}${d.linha ? ':' + d.linha : ''}` : '';
+    const chave  = `${padrao}|${local}`;
+    if (!grupos.has(chave)) grupos.set(chave, { exemplo: e.mensagem, local, stack: d.stack || '', telas: new Set(), n: 0, usuarios: new Set(), ultima: e.created_at });
+    const g = grupos.get(chave);
+    g.n++;
+    if (e.user_id) g.usuarios.add(e.user_id);
+    if (d.tela) g.telas.add(String(d.tela).replace(/^page-/, ''));
+    if (e.created_at > g.ultima) g.ultima = e.created_at;
+  }
+  const lista = [...grupos.values()].sort((a, b) => b.ultima.localeCompare(a.ultima));
+
+  wrap.innerHTML = `
+    <h3 style="font-size:14px;font-weight:600;color:#9a3412;margin:0 0 12px;display:flex;align-items:center;gap:6px;">
+      <i class="ti ti-browser"></i> Erros na tela dos advogados — ${erros.length >= 500 ? 'mais de 500' : erros.length} ocorrência(s) em ${lista.length} tipo(s), últimos 14 dias
+    </h3>
+    <div class="adm-table-wrap">
+      <table class="adm-table">
+        <thead>
+          <tr><th>Erro</th><th>Vezes</th><th>Usuários</th><th>Última vez</th></tr>
+        </thead>
+        <tbody>
+          ${lista.map(g => {
+            const nomes = [...g.usuarios].map(id => (_adminData.advogados || []).find(a => a.id === id)?.nome).filter(Boolean);
+            return `<tr>
+              <td style="max-width:480px;">
+                <div style="font-size:12px;color:#374151;">${esc(g.exemplo)}</div>
+                ${g.local ? `<div style="font-size:11px;color:#6b6b63;margin-top:3px;"><i class="ti ti-file-code"></i> ${esc(g.local)}</div>` : ''}
+                ${g.telas.size ? `<div style="font-size:11px;color:#6b6b63;margin-top:3px;">Tela: ${esc([...g.telas].join(', '))}</div>` : ''}
+                ${g.stack ? `<details style="margin-top:4px;"><summary style="font-size:11px;color:#6b6b63;cursor:pointer;">Detalhe técnico</summary><pre style="font-size:10px;white-space:pre-wrap;background:#f9fafb;padding:6px;border-radius:4px;margin:4px 0 0;">${esc(g.stack)}</pre></details>` : ''}
               </td>
               <td style="font-weight:600;">${g.n}</td>
               <td style="font-size:12px;" title="${esc(nomes.join(', '))}">${g.usuarios.size ? `${g.usuarios.size}${nomes.length ? ' · ' + esc(nomes.slice(0, 2).join(', ')) + (nomes.length > 2 ? '…' : '') : ''}` : '—'}</td>

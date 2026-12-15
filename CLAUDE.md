@@ -49,6 +49,7 @@ Repositório: `github.com/matheusvilarr/meuprocesso`
 ├── js/
 │   ├── dashboard.js        # TODA a lógica do app (~10.700 linhas)
 │   ├── auth-guard.js       # Sessão, assinatura, OAB obrigatória, detecção de colaborador
+│   ├── registro-erros.js   # Erros não tratados do dashboard → error_log (origem 'navegador')
 │   ├── honorarios-calc.js  # Conta dos honorários (globalThis.HonCalc) — tela E cron de e-mail
 │   ├── supabase-client.js  # Inicializa Supabase (_supabase global, PKCE)
 │   ├── login.js, registro.js, admin.js, home.js
@@ -184,7 +185,7 @@ antiga em aberto — parcial e adiantado de vários meses são o mesmo gesto.
 | `cron_execucoes` | `cron_execucoes` | 1 linha por execução de cron (saúde no painel admin) |
 | `email_envios` | `email_envios` | Controle da cota do Resend |
 | `notif_log` | `notif_log` | Evita e-mail repetido no mesmo dia |
-| `error_log` | `error_log` | Erros dos crons (grava com service role; só admins leem) |
+| `error_log` | `error_log`, `erros_navegador` | Erros dos crons (service role) e da tela do advogado (origem `navegador`, só pela RPC `registrar_erro_navegador`, com limite); só admins leem |
 | `avisos_sistema` | `aviso_sistema` | Faixa no topo do dashboard escrita pelo admin (painel → "Aviso aos advogados"); 1 ativo por vez |
 
 Notas, comentários de processo e de cliente são editados por funções SQL atômicas

@@ -79,6 +79,7 @@ async function acaoDados(req, res, admin, adminUser) {
     { data: codigos },
     { data: assinaturasRows },
     { data: cronErros },
+    { data: errosNavegador },
   ] = await Promise.all([
     admin.from('colaboradores').select('escritorio_id, user_id').eq('status', 'ativo'),
     admin.from('admins').select('user_id, nivel'),
@@ -94,6 +95,14 @@ async function acaoDados(req, res, admin, adminUser) {
       .gte('created_at', new Date(Date.now() - 14 * 86400000).toISOString())
       .order('created_at', { ascending: false })
       .limit(1000),
+    // Erros da tela do advogado (js/registro-erros.js)
+    admin.from('error_log')
+      .select('id, mensagem, detalhes, user_id, created_at')
+      .eq('origem', 'navegador')
+      .gte('created_at', new Date(Date.now() - 14 * 86400000).toISOString())
+      .order('created_at', { ascending: false })
+      .limit(500)
+      .then(r => r, () => ({ data: [] })),
   ]);
 
   const h48 = new Date(Date.now() - 48 * 3600 * 1000).toISOString();
@@ -196,7 +205,7 @@ async function acaoDados(req, res, admin, adminUser) {
     if (p.datajud_index) processosPorIndice[p.datajud_index] = (processosPorIndice[p.datajud_index] || 0) + 1;
   }
 
-  return res.json({ ok: true, advogados, codigos: codigos || [], stats, cronErros: cronErros || [], meuNivel: adminUser.nivel, processosPorIndice });
+  return res.json({ ok: true, advogados, codigos: codigos || [], stats, cronErros: cronErros || [], errosNavegador: errosNavegador || [], meuNivel: adminUser.nivel, processosPorIndice });
 }
 
 async function acaoGerarCodigo(req, res, admin, adminUser) {
@@ -1075,9 +1084,15 @@ async function acaoSaude(req, res, admin) {
     'Não é instabilidade do CNJ — é algo que precisa ser corrigido no código ou nos dados (ex: número de processo inválido, erro ao gravar). Veja os erros.',
     { tipo: 'aba', aba: 'sincronizacoes', label: 'Ver erros' });
 
-  const totalErros24h = Object.values(errosPorOrigem).reduce((s, n) => s + n, 0);
+  const errosSync = Object.entries(errosPorOrigem).filter(([o]) => o !== 'navegador');
+  const totalErros24h = errosSync.reduce((s, [, n]) => s + n, 0);
   if (totalErros24h >= 20) add('atencao', `${totalErros24h} erros de sincronização nas últimas 24h`,
-    Object.entries(errosPorOrigem).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([o, n]) => `${o}: ${n}`).join(' · '),
+    errosSync.sort((a, b) => b[1] - a[1]).slice(0, 3).map(([o, n]) => `${o}: ${n}`).join(' · '),
+    { tipo: 'aba', aba: 'sincronizacoes', label: 'Ver erros' });
+
+  const errosTela = errosPorOrigem['navegador'] || 0;
+  if (errosTela) add('atencao', `${errosTela} erro(s) na tela dos advogados nas últimas 24h`,
+    'Erro de JavaScript no navegador de quem estava usando o sistema — algo pode ter deixado de funcionar para essa pessoa.',
     { tipo: 'aba', aba: 'sincronizacoes', label: 'Ver erros' });
 
   const ultimoEmailData = ultimoEmail?.[0]?.data || null;
