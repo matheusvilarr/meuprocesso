@@ -85,10 +85,35 @@ function Register-Worker($w) {
       -RepetitionDuration (New-TimeSpan -Minutes ($a.DuracaoH * 60 + 1))).Repetition
   }
   # StartWhenAvailable: computador desligado no horário → roda assim que ligar.
-  $cfg = New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries `
+  # WakeToRun: computador suspenso → acorda para rodar (precisa de "Permitir despertadores", ver abaixo).
+  $cfg = New-ScheduledTaskSettingsSet -StartWhenAvailable -WakeToRun -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries `
     -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Hours 2)
   Register-ScheduledTask -TaskPath $PastaTarefas -TaskName $w.Nome -Action $acao -Trigger $gatilho -Settings $cfg `
     -Description "MeuProcesso: $($w.Nome) ($($w.AgendaTexto)). Painel: scripts\painel-workers\painel.bat" -Force | Out-Null
+}
+
+# "Permitir despertadores" do plano de energia (Suspender): sem ele ligado, a tarefa com WakeToRun
+# não acorda o PC. 0 = desativado, 1 = ativado, 2 = só os importantes (os do Agendador não contam).
+$GuidDespertador = 'bd3b718a-0680-4d9d-8ab2-e1d2b4ac806d'
+function Get-Despertador {
+  try {
+    # Os dois últimos 0x... do bloco são o valor na tomada (CA) e na bateria (CC) — o texto vem no idioma do Windows.
+    $hex = [regex]::Matches((powercfg /q SCHEME_CURRENT SUB_SLEEP $GuidDespertador | Out-String), '0x([0-9a-fA-F]{8})')
+    if ($LASTEXITCODE -ne 0 -or $hex.Count -lt 2) { return $null }
+    [pscustomobject]@{
+      Tomada  = [Convert]::ToInt32($hex[$hex.Count - 2].Groups[1].Value, 16)
+      Bateria = [Convert]::ToInt32($hex[$hex.Count - 1].Groups[1].Value, 16)
+    }
+  } catch { $null }
+}
+
+# Só na tomada: notebook na bateria não é acordado (a rodada fica para quando ele acordar).
+function Enable-DespertadorNaTomada {
+  powercfg /setacvalueindex SCHEME_CURRENT SUB_SLEEP $GuidDespertador 1 | Out-Null
+  if ($LASTEXITCODE -ne 0) { return $false }
+  powercfg /setactive SCHEME_CURRENT | Out-Null
+  $d = Get-Despertador
+  [bool]($d -and $d.Tomada -eq 1)
 }
 
 function Get-TarefaWorker($w) {

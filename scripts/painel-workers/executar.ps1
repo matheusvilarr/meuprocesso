@@ -41,9 +41,21 @@ if ($pendencias.Count) {
 } else {
   # Pelo rodar.bat de cada worker (com argumento = sem pausa no fim), para não duplicar como cada um roda.
   # 2>&1 dentro do cmd: no PowerShell 5.1 o stderr de programa externo vira "erro" vermelho.
+  # Impede o PC de suspender no meio da rodada: acordado por tarefa, o Windows volta a dormir em
+  # ~2 min se ninguém pedir. Vale enquanto esta linha de execução espera o worker; desfeito no fim.
+  $energia = $null
+  try {
+    Add-Type -Namespace MeuProcesso -Name Energia -ErrorAction Stop -MemberDefinition `
+      '[DllImport("kernel32.dll")] public static extern uint SetThreadExecutionState(uint esFlags);'
+    $energia = [MeuProcesso.Energia]
+    $null = $energia::SetThreadExecutionState([uint32]2147483649)   # ES_CONTINUOUS | ES_SYSTEM_REQUIRED
+  } catch {}
+
   $pasta = Join-Path $Raiz $w.Pasta
   & cmd.exe /d /c "cd /d `"$pasta`" && .\rodar.bat agendado 2>&1" | ForEach-Object { $saida.Add($_); Write-Host $_ }
   $codigo = $LASTEXITCODE
+
+  if ($energia) { try { $null = $energia::SetThreadExecutionState([uint32]2147483648) } catch {} }   # ES_CONTINUOUS: volta ao normal
 }
 
 $duracao = (Get-Date) - $inicio

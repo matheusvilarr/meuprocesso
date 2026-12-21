@@ -20,6 +20,7 @@ function Show-Painel {
   $cores = @{ 'ok' = 'Green'; 'pulou' = 'DarkYellow'; 'falhou' = 'Red'; 'nao-configurado' = 'Yellow' }
   $rotulos = @{ 'ok' = 'OK'; 'pulou' = 'PULOU (já rodando)'; 'falhou' = 'FALHOU'; 'nao-configurado' = 'NÃO CONFIGURADO' }
   $i = 0
+  $temTarefa = $false
   foreach ($w in $Workers) {
     $i++
     $tarefa = Get-TarefaWorker $w
@@ -51,12 +52,23 @@ function Show-Painel {
       $estado = if ($tarefa.State -eq 'Disabled') { ' (DESATIVADA)' } else { '' }
       $prox = Format-Quando $info.NextRunTime
       Write-Host "      Próxima: $(if ($prox) { $prox } else { '-' })   ($($w.AgendaTexto))$estado"
+      if (-not $tarefa.Settings.WakeToRun) {
+        Write-Host '      Não acorda o PC suspenso — aperte A para atualizar o agendamento.' -ForegroundColor Yellow
+      }
+      $temTarefa = $true
     } elseif ($w.Agenda) {
       Write-Host "      Próxima: não agendado  (sugerido: $($w.AgendaTexto))" -ForegroundColor DarkGray
     } else {
       Write-Host "      Próxima: $($w.AgendaTexto)" -ForegroundColor DarkGray
     }
     Write-Host ''
+  }
+  if ($temTarefa) {
+    $d = Get-Despertador
+    if ($d -and $d.Tomada -ne 1) {
+      Write-Host '  Energia: "Permitir despertadores" desligado na tomada — o PC suspenso não acorda. Aperte A.' -ForegroundColor Yellow
+      Write-Host ''
+    }
   }
   Write-Host '  [1-4] rodar agora   [V] ver saída da última rodada   [H] histórico' -ForegroundColor Cyan
   Write-Host '  [A] agendar         [D] desagendar                   [Enter] atualizar   [S] sair' -ForegroundColor Cyan
@@ -87,6 +99,22 @@ function Invoke-Agendar {
       Write-Host "  $($w.Nome): agendado ($($w.AgendaTexto))" -ForegroundColor Green
     } catch { Write-Host "  $($w.Nome): erro ao agendar — $($_.Exception.Message)" -ForegroundColor Red }
   }
+  Write-Host ''
+  $d = Get-Despertador
+  if (-not $d) {
+    Write-Host '  Energia: este PC não mostra a opção "Permitir despertadores" — pode não acordar da suspensão.' -ForegroundColor Yellow
+  } elseif ($d.Tomada -eq 1) {
+    Write-Host '  Energia: o PC acorda da suspensão para rodar (na tomada).' -ForegroundColor Green
+  } elseif (Enable-DespertadorNaTomada) {
+    Write-Host '  Energia: liguei "Permitir despertadores" na tomada — o PC agora acorda da suspensão para rodar.' -ForegroundColor Green
+  } else {
+    Write-Host '  Energia: não consegui ligar "Permitir despertadores". Ligue à mão: Painel de Controle → Opções de' -ForegroundColor Yellow
+    Write-Host '  Energia → Alterar configurações do plano → avançadas → Suspender → Permitir despertadores → Ativar.' -ForegroundColor Yellow
+  }
+  if ($d -and $d.Bateria -ne 1) {
+    Write-Host '  Na bateria o PC não é acordado: a rodada perdida roda assim que ele acordar.' -ForegroundColor DarkGray
+  }
+  Write-Host '  Desligado não acorda: roda assim que ligar. A rodada não deixa o PC dormir no meio.' -ForegroundColor DarkGray
   Write-Host '  A Fila STJ fica manual (rodar agora), como no computador do Matheus.' -ForegroundColor DarkGray
   Read-Host '  Enter para voltar' | Out-Null
 }

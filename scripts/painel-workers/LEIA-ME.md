@@ -37,8 +37,15 @@ DJEN reivindica cada item da fila de forma atômica e o PJe relê o processo ant
 | Teste das fontes | 12h |
 | Fila STJ | só manual |
 
-As tarefas ficam na pasta **MeuProcesso** do Agendador de Tarefas. Computador desligado no
-horário: a tarefa roda assim que ele ligar. O usuário precisa estar logado.
+As tarefas ficam na pasta **MeuProcesso** do Agendador de Tarefas. O usuário precisa estar logado.
+
+- **Computador suspenso (dormindo):** a tarefa acorda o PC para rodar. Para isso o Windows precisa
+  de "Permitir despertadores" **ativado** no plano de energia; o `A` liga essa opção na tomada e
+  avisa se não conseguir. Na bateria o notebook não é acordado.
+- **Durante a rodada:** o PC não suspende no meio, e volta ao normal no fim.
+- **Computador desligado no horário:** a tarefa roda assim que ele ligar.
+- Tarefa criada antes dessa opção existir aparece com "Não acorda o PC suspenso". Aperte `A` de novo
+  para atualizar.
 
 ## Arquivos (fora do git — têm números de processo)
 
