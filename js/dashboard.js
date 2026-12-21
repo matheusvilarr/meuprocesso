@@ -2516,7 +2516,7 @@ function renderizarListaProcessos(lista) {
   const areaMap   = { 'Cível':'civil','Trabalhista':'trabalhista','Criminal':'criminal','Tributário':'tributario','Família':'familia','Previdenciário':'previdenciario' };
 
   const criarCard = p => {
-    const temSync    = !!p.datajud_index;
+    const temSync    = _temDatajud(p.datajud_index);
     const novImp     = _novidades(p).importantes;
     const temNotif   = novImp.length > 0;
     const isShared   = !!window._sharedSet?.[p.id];
@@ -3117,7 +3117,7 @@ function _tbAbrirMenu(evt, id) {
     lt ? item('ti-external-link', `Abrir no site do ${lt.sigla}`, `_abrirNoTribunal(event,'${id}')`) : '',
     ls ? `<button onclick="window.open('${ls}','_blank','noopener')"><i class="ti ti-external-link"></i>Abrir no STJ (${_esc(p.numero_registro_superior)})</button>` : '',
     lt || ls ? '<hr>' : '',
-    p.datajud_index ? item('ti-refresh', 'Atualizar agora', `verificarProcessoAgora(event,'${id}','${_jsArg(p.datajud_index)}','${_jsArg(p.numero)}')`) : '',
+    _temDatajud(p.datajud_index) ? item('ti-refresh', 'Atualizar agora', `verificarProcessoAgora(event,'${id}','${_jsArg(p.datajud_index)}','${_jsArg(p.numero)}')`) : '',
     item('ti-pencil', 'Editar apelido', `editarApelidoCard(event,'${id}')`),
     item('ti-user-plus', 'Compartilhar', `abrirModalCompartilhar(event,'${id}')`),
     item(p.favorito ? 'ti-star-off' : 'ti-star', p.favorito ? 'Remover dos favoritos' : 'Favoritar', `favoritar(event,'${id}')`),
@@ -3276,6 +3276,7 @@ function filtrarCalendario(q) {
 
 async function verificarProcessoAgora(evt, id, datajudIndex, numero) {
   evt.stopPropagation();
+  if (datajudIndex && datajudIndex !== 'null' && !_temDatajud(datajudIndex)) { showToast('Os andamentos do STF são atualizados automaticamente pelo portal do tribunal — não precisa sincronizar.'); return; }
   const btn = evt.currentTarget;
   btn.innerHTML = '<i class="ti ti-loader-2" style="animation:spin .8s linear infinite"></i>';
   btn.disabled  = true;
@@ -3370,7 +3371,13 @@ function popularDetalhe(proc) {
   // Badge e botão de sync
   const syncBadge = document.getElementById('detalhe-sync-badge');
   const syncBtn   = document.getElementById('detalhe-btn-sync');
-  if (proc.datajud_index) {
+  if (proc.datajud_index && !_temDatajud(proc.datajud_index)) {
+    // STF: fora do DataJud — os andamentos vêm do worker pelo portal do tribunal.
+    syncBadge.style.display = 'inline-flex';
+    syncBadge.className     = 'pc-sync-badge';
+    syncBadge.innerHTML     = '<i class="ti ti-building-bank"></i> Andamentos pelo portal do STF';
+    syncBtn.style.display   = 'none';
+  } else if (proc.datajud_index) {
     const fmtH = iso => iso ? `· verificado ${_tempoRelativo(iso) || fmtHora(iso)}` : '';
     syncBadge.style.display = 'inline-flex';
     syncBadge.className     = 'pc-sync-badge';
@@ -4105,6 +4112,7 @@ function _fmtTamanho(bytes) {
 
 async function sincronizarDetalhe() {
   if (!_processoAtual?.datajud_index || !_processoAtual?.numero) return;
+  if (!_temDatajud(_processoAtual.datajud_index)) { showToast('Os andamentos do STF são atualizados automaticamente pelo portal do tribunal — não precisa sincronizar.'); return; }
 
   const btn = document.getElementById('detalhe-btn-sync');
   if (btn) { btn.innerHTML = '<i class="ti ti-loader-2" style="animation:spin .8s linear infinite"></i> Sincronizando...'; btn.disabled = true; }
@@ -5382,7 +5390,7 @@ async function carregarArquivados() {
   const areaMap   = { 'Cível':'civil','Trabalhista':'trabalhista','Criminal':'criminal','Tributário':'tributario','Família':'familia','Previdenciário':'previdenciario' };
 
   data.forEach(p => {
-    const temSync = !!p.datajud_index;
+    const temSync = _temDatajud(p.datajud_index);
 
     const card = document.createElement('div');
     card.className = 'process-card';

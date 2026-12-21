@@ -11,7 +11,9 @@ try { entrada = JSON.parse(readFileSync(0, 'utf8') || '{}'); } catch { process.e
 const comando = String(entrada?.tool_input?.command || '');
 if (!/\bgit\b(\s+-{1,2}\S+(\s+(?!commit\b)\S+)?)*\s+commit\b/.test(comando)) process.exit(0);
 
-const raiz = process.env.CLAUDE_PROJECT_DIR || resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
+// A raiz vem da pasta do próprio hook, não do CLAUDE_PROJECT_DIR: a sessão aberta na pasta de cima
+// (Documents/meuprocesso) usa este mesmo arquivo, e lá os testes não estão.
+const raiz = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const r = spawnSync(process.execPath, ['--test', 'scripts/teste-fontes/*.test.mjs'], {
   cwd: raiz, encoding: 'utf8', timeout: 110_000, maxBuffer: 20 * 1024 * 1024,
 });
