@@ -6413,13 +6413,17 @@ function atualizarAvatarPreview(nome, cor) {
 
 async function uploadFotoPerfil(input) {
   const file = input.files?.[0];
+  input.value = '';   // escolher a mesma foto de novo dispara o onchange
   if (!file) return;
 
-  if (file.size > 3 * 1024 * 1024) {
-    showToast('Foto muito grande. Máximo 3 MB.');
-    input.value = '';
+  // O que sobe é o recorte (até 512×512 em JPEG), então a original pode ser maior que os 3 MB de antes.
+  if (file.size > 15 * 1024 * 1024) {
+    showToast('Foto muito grande. Máximo 15 MB.');
     return;
   }
+
+  const recorte = await _recortarFoto(file);
+  if (!recorte) return;
 
   showToast('Enviando foto...');
 
@@ -6427,13 +6431,11 @@ async function uploadFotoPerfil(input) {
     const reader = new FileReader();
     reader.onload  = () => resolve(reader.result.split(',')[1]);
     reader.onerror = reject;
-    reader.readAsDataURL(file);
+    reader.readAsDataURL(recorte);
   });
 
   const { data: { session } } = await _supabase.auth.getSession();
   if (!session) { showToast('Sessão expirada. Faça login novamente.'); return; }
-
-  const ext = file.name.split('.').pop().toLowerCase() || 'jpg';
 
   const res = await fetch('/api/upload-avatar', {
     method: 'POST',
@@ -6441,11 +6443,10 @@ async function uploadFotoPerfil(input) {
       'Content-Type':  'application/json',
       'Authorization': `Bearer ${session.access_token}`,
     },
-    body: JSON.stringify({ base64, contentType: file.type, ext }),
+    body: JSON.stringify({ base64, contentType: 'image/jpeg', ext: 'jpg' }),
   });
 
-  const data = await res.json();
-  input.value = '';
+  const data = await res.json().catch(() => ({}));
 
   if (!res.ok) { showToast('Erro: ' + (data.erro || 'falha no upload')); return; }
 
@@ -6460,6 +6461,127 @@ async function uploadFotoPerfil(input) {
   aplicarAvatarSidebar();
   atualizarFotoLabel();
   showToast('Foto atualizada!');
+}
+
+// ── RECORTE DA FOTO ── (#modal-recorte-foto): arrastar escolhe a parte, controle/roda/pinça aproxima.
+// Devolve um Blob JPEG quadrado (até 512 px, sem ampliar foto pequena) ou null se cancelar.
+const _rec = { img: null, url: null, S: 0, base: 1, zoom: 1, x: 0, y: 0, resolver: null, toques: new Map(), pinca: null };
+const _REC_ZOOM_MAX = 4;
+
+function _recortarFoto(file) {
+  _recorteIniciar();
+  return new Promise(resolve => {
+    const img = document.getElementById('recorte-img');
+    const url = URL.createObjectURL(file);
+    img.onload = () => {
+      document.getElementById('modal-recorte-foto').style.display = 'flex';
+      const S = document.getElementById('recorte-palco').clientWidth;
+      const base = Math.max(S / img.naturalWidth, S / img.naturalHeight);
+      Object.assign(_rec, { img, url, S, base, zoom: 1, resolver: resolve,
+        x: (S - img.naturalWidth * base) / 2, y: (S - img.naturalHeight * base) / 2 });
+      document.getElementById('recorte-zoom').value = 1;
+      _recorteDesenhar();
+      document.addEventListener('keydown', _recorteTecla);
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(url);
+      showToast('Não deu para abrir essa imagem. Use uma foto JPG, PNG ou WebP.');
+      resolve(null);
+    };
+    img.src = url;
+  });
+}
+
+function _recorteDesenhar() {
+  const { img, S } = _rec, s = _rec.base * _rec.zoom;
+  const w = img.naturalWidth * s, h = img.naturalHeight * s;
+  // A foto sempre cobre o quadro inteiro: sem faixa vazia no recorte.
+  _rec.x = Math.min(0, Math.max(S - w, _rec.x));
+  _rec.y = Math.min(0, Math.max(S - h, _rec.y));
+  Object.assign(img.style, { width: w + 'px', height: h + 'px', left: _rec.x + 'px', top: _rec.y + 'px' });
+}
+
+// Aproxima mantendo parado o ponto (px, py) do quadro — o centro, ou onde está o mouse/os dedos.
+function _recorteZoom(z, px = _rec.S / 2, py = _rec.S / 2) {
+  z = Math.min(_REC_ZOOM_MAX, Math.max(1, z));
+  const k = z / _rec.zoom;
+  _rec.x = px - (px - _rec.x) * k;
+  _rec.y = py - (py - _rec.y) * k;
+  _rec.zoom = z;
+  document.getElementById('recorte-zoom').value = z;
+  _recorteDesenhar();
+}
+
+function _recorteIniciar() {
+  const palco = document.getElementById('recorte-palco');
+  if (!palco || palco._pronto) return;
+  palco._pronto = true;
+  const ponto = e => { const r = palco.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
+  const dist = () => { const [a, b] = [..._rec.toques.values()]; return Math.hypot(a.x - b.x, a.y - b.y); };
+  const meio = () => { const [a, b] = [..._rec.toques.values()]; return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }; };
+
+  palco.addEventListener('pointerdown', e => {
+    try { palco.setPointerCapture(e.pointerId); } catch (_) { /* ponteiro já solto */ }
+    _rec.toques.set(e.pointerId, ponto(e));
+    _rec.pinca = _rec.toques.size === 2 ? { d: dist(), zoom: _rec.zoom } : null;
+    palco.classList.add('arrastando');
+  });
+  palco.addEventListener('pointermove', e => {
+    const antes = _rec.toques.get(e.pointerId);
+    if (!antes) return;
+    const agora = ponto(e);
+    _rec.toques.set(e.pointerId, agora);
+    if (_rec.pinca && _rec.toques.size === 2) {
+      const m = meio();
+      _recorteZoom(_rec.pinca.zoom * dist() / _rec.pinca.d, m.x, m.y);
+    } else if (_rec.toques.size === 1) {
+      _rec.x += agora.x - antes.x;
+      _rec.y += agora.y - antes.y;
+      _recorteDesenhar();
+    }
+  });
+  const soltar = e => {
+    _rec.toques.delete(e.pointerId);
+    _rec.pinca = null;
+    if (!_rec.toques.size) palco.classList.remove('arrastando');
+  };
+  palco.addEventListener('pointerup', soltar);
+  palco.addEventListener('pointercancel', soltar);
+  palco.addEventListener('wheel', e => {
+    e.preventDefault();
+    const p = ponto(e);
+    _recorteZoom(_rec.zoom * Math.exp(-e.deltaY * 0.0015), p.x, p.y);
+  }, { passive: false });
+}
+
+function _recorteTecla(e) {
+  if (e.key === 'Escape') { e.preventDefault(); _recorteFechar(false); }
+  else if (e.key === 'Enter') { e.preventDefault(); _recorteFechar(true); }
+}
+
+function _recorteFechar(usar) {
+  const resolver = _rec.resolver;
+  if (!resolver) return;
+  _rec.resolver = null;
+  _rec.toques.clear();
+  document.removeEventListener('keydown', _recorteTecla);
+  document.getElementById('modal-recorte-foto').style.display = 'none';
+  const fim = blob => { URL.revokeObjectURL(_rec.url); resolver(blob); };
+  if (!usar) return fim(null);
+
+  const s = _rec.base * _rec.zoom, lado = _rec.S / s;   // lado do recorte em pixels da foto original
+  const T = Math.max(1, Math.round(Math.min(512, lado)));
+  const cv = document.createElement('canvas');
+  cv.width = cv.height = T;
+  const ctx = cv.getContext('2d');
+  ctx.fillStyle = '#fff';   // PNG com fundo transparente vira JPEG com fundo branco, não preto
+  ctx.fillRect(0, 0, T, T);
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(_rec.img, -_rec.x / s, -_rec.y / s, lado, lado, 0, 0, T, T);
+  cv.toBlob(b => {
+    if (!b) showToast('Não deu para preparar a foto. Tente outra imagem.');
+    fim(b);
+  }, 'image/jpeg', 0.9);
 }
 
 async function removerFotoPerfil() {

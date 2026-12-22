@@ -1518,6 +1518,21 @@ body.kanban-dragging .task-col-body {
   animation: slideUp 0.2s ease;
 }
 
+/* Ajustar foto do perfil (#modal-recorte-foto) */
+.recorte-palco {
+  position: relative; width: min(280px, 72vw); aspect-ratio: 1; margin: 0 auto;
+  overflow: hidden; border-radius: 12px; background: var(--gray-100);
+  cursor: grab; touch-action: none; user-select: none;
+}
+.recorte-palco.arrastando { cursor: grabbing; }
+.recorte-palco img { position: absolute; max-width: none; pointer-events: none; }
+.recorte-guia {
+  position: absolute; inset: 0; border-radius: 50%; pointer-events: none;
+  border: 2px solid rgba(255,255,255,.9); box-shadow: 0 0 0 9999px rgba(0,0,0,.3);
+}
+.recorte-zoom { display: flex; align-items: center; gap: 10px; margin-top: 16px; color: var(--gray-500); font-size: 16px; }
+.recorte-zoom input { flex: 1; accent-color: var(--navy); }
+
 @keyframes slideUp { from { opacity: 0; transform: translateY(20px); } to { opacity: 1; transform: none; } }
 @keyframes spin    { to { transform: rotate(360deg); } }
 
