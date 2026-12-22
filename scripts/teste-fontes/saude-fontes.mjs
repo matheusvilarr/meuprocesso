@@ -110,9 +110,9 @@ function diasUteisEntre(de, ate) {
   return n;
 }
 
-async function fonteTribunal(fonte, sigla, indice, filtro, toleranciaDias = 2, lentoMs = LENTO_MS) {
+async function fonteTribunal(fonte, sigla, indice, filtro, toleranciaDias = 2, lentoMs = LENTO_MS, maxCandidatos = 4) {
   await medir(fonte, async () => {
-    const lista = await candidatos(sigla, filtro);
+    const lista = await candidatos(sigla, filtro, maxCandidatos);
     if (!lista.length) return { nivel: 'atencao', detalhe: `sem processo do ${sigla} no DJEN para testar` };
     let lidos = 0, melhor = null;
     for (const c of lista) {
@@ -137,7 +137,9 @@ await fonteTribunal('PJe TJDFT 2º grau', 'TJDFT', 'api_publica_tjdft', n => /\.
 await fonteTribunal('PJe TRF1 1º grau',  'TRF1',  'api_publica_trf1',  n => !/\.0000$/.test(n));
 await fonteTribunal('TJMT',              'TJMT',  'api_publica_tjmt',  () => true, 10);
 // STJ (lib/fonte-stj.js): em 14/12/2026, 7 de 8 processos do DJEN tinham fase do mesmo dia.
-await fonteTribunal('STJ (andamentos)',  'STJ',   'api_publica_stj',   () => true, 1);
+// Até 10 candidatos: em 22/12/2026 os 4 mais recentes do DJEN eram segredo de justiça (HDE, APn) ou não
+// existiam na consulta — o leitor os deixa de fora e o teste acusava "fonte fora do ar" sem estar.
+await fonteTribunal('STJ (andamentos)',  'STJ',   'api_publica_stj',   () => true, 1, LENTO_MS, 10);
 // e-SAJ do TJAL (lib/fonte-esaj.js): em 14/12/2026 a maioria tinha andamento do mesmo dia da publicação;
 // 2 a 6s por processo (página com o histórico todo) — "lento" só acima de 60s.
 await fonteTribunal('e-SAJ TJAL 1º grau', 'TJAL', 'api_publica_tjal', n => !/\.0000$/.test(n), 2, 60000);
