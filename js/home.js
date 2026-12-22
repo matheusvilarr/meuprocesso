@@ -106,7 +106,7 @@
   }
 
   function iniciar() {
-    if (rodando || !liberado || !naTela || document.hidden) return;
+    if (rodando || !liberado || !naTela || document.hidden || palco.closest('.slide:not(.ativo)')) return;
     rodando = true;
     mostrar(atual);
   }
@@ -144,14 +144,62 @@
   }, { threshold: 0.3 }).observe(palco);
 
   document.addEventListener('visibilitychange', () => (document.hidden ? parar() : iniciar()));
+  // Carrossel do topo: com o slide da Conecta na frente, o notebook para.
+  document.addEventListener('slide-trocou', () => (palco.closest('.slide:not(.ativo)') ? parar() : iniciar()));
 
   // A primeira tela já está visível (é a imagem que o navegador pinta primeiro);
   // a primeira pergunta entra depois de um instante.
   setTimeout(() => { liberado = true; iniciar(); }, 2500);
 })();
 
-// Acabamento: entrada das seções ao rolar, brilho que segue o mouse no mosaico e
-// botão principal que se aproxima do cursor. Nada disso roda com movimento reduzido.
+// Carrossel do topo: Gestão (notebook) ↔ Conecta Jurídico. Troca sozinho até a pessoa
+// escolher uma aba; para com o mouse em cima e com a aba do navegador escondida.
+// Movimento reduzido: não troca sozinho, só pelas abas.
+(function () {
+  const slides = [...document.querySelectorAll('.abertura .slide')];
+  const abas = [...document.querySelectorAll('.slides-abas [role="tab"]')];
+  if (slides.length < 2 || abas.length !== slides.length) return;
+  const TEMPOS = [16000, 9000];  // a gestão fica mais: o notebook conta uma história
+  const sozinho = !matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const barra = abas[0].parentElement;
+  let atual = 0, timer = 0, auto = sozinho, inicio = 0, restante = 0, segurando = false;
+
+  function agendar(ms) {
+    clearTimeout(timer);
+    if (!auto || document.hidden || segurando) return;
+    inicio = Date.now(); restante = ms;
+    timer = setTimeout(() => ir((atual + 1) % slides.length), ms);
+  }
+  function ir(n, pelaPessoa = false) {
+    if (pelaPessoa) auto = false;
+    atual = n;
+    slides.forEach((sl, k) => { sl.classList.toggle('ativo', k === n); sl.inert = k !== n; });
+    abas.forEach((a, k) => {
+      a.setAttribute('aria-selected', String(k === n)); a.tabIndex = k === n ? 0 : -1;
+      a.classList.remove('enchendo');
+    });
+    if (auto) { void abas[n].offsetWidth; abas[n].style.setProperty('--tempo', TEMPOS[n] + 'ms'); abas[n].classList.add('enchendo'); }
+    document.dispatchEvent(new Event('slide-trocou'));
+    agendar(TEMPOS[n]);
+  }
+  abas.forEach((a, k) => {
+    a.addEventListener('click', () => ir(k, true));
+    a.addEventListener('keydown', e => {
+      const d = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
+      if (!d) return;
+      e.preventDefault(); const n = (atual + d + abas.length) % abas.length; ir(n, true); abas[n].focus();
+    });
+  });
+  if (matchMedia('(pointer: fine)').matches) {
+    const topo = document.querySelector('.abertura');
+    topo.addEventListener('pointerenter', () => { segurando = true; barra.classList.add('segurando'); restante -= Date.now() - inicio; clearTimeout(timer); });
+    topo.addEventListener('pointerleave', () => { segurando = false; barra.classList.remove('segurando'); agendar(Math.max(restante, 1500)); });
+  }
+  document.addEventListener('visibilitychange', () => { if (document.hidden) { restante -= Date.now() - inicio; clearTimeout(timer); } else agendar(Math.max(restante, 1500)); });
+  ir(0);
+})();
+
+// Acabamento: entrada das seções ao rolar. Não roda com movimento reduzido.
 (function () {
   if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
 
@@ -177,23 +225,4 @@
     alvos.forEach(a => io.observe(a));
   }
 
-  if (!matchMedia('(pointer: fine)').matches) return;
-
-  document.querySelectorAll('.peca').forEach(p => p.addEventListener('pointermove', e => {
-    const r = p.getBoundingClientRect();
-    p.style.setProperty('--mx', `${e.clientX - r.left}px`);
-    p.style.setProperty('--my', `${e.clientY - r.top}px`);
-  }));
-
-  const ima = document.querySelector('.abertura .botao-grande');
-  if (ima) {
-    ima.classList.add('ima');
-    let quadro = 0;
-    const mover = (x, y) => { cancelAnimationFrame(quadro); quadro = requestAnimationFrame(() => { ima.style.transform = `translate(${x}px, ${y}px)`; }); };
-    ima.addEventListener('pointermove', e => {
-      const r = ima.getBoundingClientRect();
-      mover((e.clientX - r.left - r.width / 2) * 0.12, (e.clientY - r.top - r.height / 2) * 0.22);
-    });
-    ima.addEventListener('pointerleave', () => mover(0, 0));
-  }
 })();

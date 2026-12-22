@@ -73,7 +73,7 @@
 <link rel="apple-touch-icon" href="img/images/logo.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preload" as="image" href="img/screenshots/home/processos-960.webp" imagesrcset="img/screenshots/home/processos-640.webp 640w, img/screenshots/home/processos-960.webp 960w, img/screenshots/home/processos-1320.webp 1320w, img/screenshots/home/processos-1760.webp 1760w" imagesizes="(max-width: 960px) calc(100vw - 48px), 720px" fetchpriority="high">
-<link href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500&family=IBM+Plex+Mono:wght@400&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="css/home.css">
 <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-3763757554812834" crossorigin="anonymous"></script>
 <script type="application/ld+json">
@@ -207,6 +207,11 @@
     },
     {
       "@type": "Question",
+      "name": "O que é a Conecta Jurídico?",
+      "acceptedAnswer": { "@type": "Answer", "text": "É a rede de advogados dentro do Meu Processo. Você monta um perfil curto, com foto, áreas e cidades onde atende, e encontra colegas para assumir ou dividir uma causa, fazer audiência ou dar parecer. Vem junto com o Meu Processo, sem custo a mais, e não cobra comissão: o acordo de honorários é só entre os advogados." }
+    },
+    {
+      "@type": "Question",
       "name": "Quanto custa o Meu Processo?",
       "acceptedAnswer": { "@type": "Answer", "text": "Você testa grátis por 30 dias, sem cartão de crédito. Os planos pagos têm pagamento único por período. Nenhum cobra automaticamente, você decide se renova. Veja os valores atualizados em meuprocesso.app.br/precos." }
     }
@@ -220,9 +225,9 @@
   <div class="conteiner">
     <a href="/" class="marca"><img src="img/images/logo-96.png" width="96" height="96" alt="Meu Processo"><span>MEU PROCESSO</span></a>
     <nav class="menu" aria-label="Principal">
-      <a href="#organizacao">Organização</a>
       <a href="#como-funciona">Como funciona</a>
       <a href="#recursos">Recursos</a>
+      <a href="#conecta">Conecta Jurídico</a>
       <a href="#precos">Preços</a>
       <a href="/calculadora-prazo-processual">Calculadora de prazo</a>
       <a href="/blog/">Blog</a>
@@ -233,11 +238,12 @@
 </header>
 
 <main>
-  <section class="abertura">
+  <section class="abertura" aria-roledescription="carrossel" aria-label="Destaques do Meu Processo">
+   <div class="slides">
+    <div class="slide ativo" id="slide-gestao" role="tabpanel" aria-labelledby="aba-gestao">
     <div class="conteiner">
       <div class="abertura-texto">
-        <p class="selo-gratis"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 9a1 1 0 0 1 1 -1h16a1 1 0 0 1 1 1v2a1 1 0 0 1 -1 1h-16a1 1 0 0 1 -1 -1z"/><path d="M12 8v13"/><path d="M19 12v7a2 2 0 0 1 -2 2h-10a2 2 0 0 1 -2 -2v-7"/><path d="M7.5 8a2.5 2.5 0 0 1 0 -5a4.8 8 0 0 1 4.5 5a4.8 8 0 0 1 4.5 -5a2.5 2.5 0 0 1 0 5"/></svg><span><b>30 dias grátis</b> para testar tudo, sem cartão</span></p>
-        <h1>Chega de abrir portal de tribunal.</h1>
+        <h1>Chega de abrir portal de tribunal</h1>
         <p class="lead">O Meu Processo organiza processos, prazos, tarefas e honorários do seu escritório num lugar só, e acompanha mais de 90 tribunais por você. Saiu intimação, o aviso chega no seu e-mail.</p>
         <div class="acoes">
           <a href="/login?tab=signup" class="botao botao-claro botao-grande">Testar grátis por 30 dias</a>
@@ -276,6 +282,35 @@
         </div>
       </div>
     </div>
+    </div>
+    <div class="slide" id="slide-conecta" role="tabpanel" aria-labelledby="aba-conecta" inert>
+    <div class="conteiner">
+      <div class="abertura-texto">
+        <p class="sobretitulo">Novo no Meu Processo: Conecta Jurídico</p>
+        <h2 class="titulo-abertura">O colega certo para dividir a causa</h2>
+        <p class="lead">Ache advogados de outras áreas e cidades para assumir ou dividir causas, fazer audiências e dar pareceres. Vem junto com o Meu Processo, sem custo a mais.</p>
+        <div class="acoes">
+          <a href="/login?tab=signup" class="botao botao-claro botao-grande">Criar conta e montar meu perfil</a>
+          <a href="#conecta" class="botao-contorno">Ver como funciona</a>
+        </div>
+        <ul class="garantias">
+          <li><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l5 5l10 -10"/></svg>Sem comissão sobre a parceria</li>
+          <li><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l5 5l10 -10"/></svg>Nome e OAB vêm do cadastro</li>
+          <li><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l5 5l10 -10"/></svg>Quem atende a sua região primeiro</li>
+        </ul>
+      </div>
+      <div class="conecta-retrato">
+        <img class="conecta-foto" src="img/screenshots/home/conecta-helena-640.webp" srcset="img/screenshots/home/conecta-helena-400.webp 400w, img/screenshots/home/conecta-helena-640.webp 640w, img/screenshots/home/conecta-helena-900.webp 900w" sizes="(max-width: 960px) 70vw, 400px" width="900" height="1125" fetchpriority="low" decoding="async" alt="Advogada sorrindo, de blazer preto">
+        <img class="conecta-cartao" src="img/screenshots/home/conecta-cartao-recorte-480.webp" srcset="img/screenshots/home/conecta-cartao-recorte-320.webp 320w, img/screenshots/home/conecta-cartao-recorte-480.webp 480w, img/screenshots/home/conecta-cartao-recorte-627.webp 627w" sizes="(max-width: 960px) 64vw, 330px" width="627" height="490" fetchpriority="low" decoding="async" alt="Cartão do perfil na Conecta Jurídico: Cível, Família e Consumidor, OAB do DF, audiência em Brasília e no Entorno">
+        <p class="conecta-nota">Perfil ilustrativo</p>
+      </div>
+    </div>
+    </div>
+   </div>
+   <div class="slides-abas" role="tablist" aria-label="Escolher destaque">
+     <button type="button" role="tab" id="aba-gestao" aria-controls="slide-gestao" aria-selected="true"><span>Gestão do escritório</span><i></i></button>
+     <button type="button" role="tab" id="aba-conecta" aria-controls="slide-conecta" aria-selected="false" tabindex="-1"><span>Conecta Jurídico</span><i></i></button>
+   </div>
   </section>
 
   <section class="tribunais" aria-label="Tribunais monitorados">
@@ -284,7 +319,6 @@
     </div>
     <div class="letreiro">
       <ul><li>TJAC</li><li>TJAL</li><li>TJAP</li><li>TJAM</li><li>TJBA</li><li>TJCE</li><li>TJDFT</li><li>TJES</li><li>TJGO</li><li>TJMA</li><li>TJMT</li><li>TJMS</li><li>TJMG</li><li>TJPA</li><li>TJPB</li><li>TJPR</li><li>TJPE</li><li>TJPI</li><li>TJRJ</li><li>TJRN</li><li>TJRS</li><li>TJRO</li><li>TJRR</li><li>TJSC</li><li>TJSE</li><li>TJSP</li><li>TJTO</li><li>TRT 1ª a 24ª</li><li>TRF 1ª a 6ª</li><li>TREs</li><li>Justiça Militar</li><li>STJ</li><li>STF</li></ul>
-      <ul aria-hidden="true"><li>TJAC</li><li>TJAL</li><li>TJAP</li><li>TJAM</li><li>TJBA</li><li>TJCE</li><li>TJDFT</li><li>TJES</li><li>TJGO</li><li>TJMA</li><li>TJMT</li><li>TJMS</li><li>TJMG</li><li>TJPA</li><li>TJPB</li><li>TJPR</li><li>TJPE</li><li>TJPI</li><li>TJRJ</li><li>TJRN</li><li>TJRS</li><li>TJRO</li><li>TJRR</li><li>TJSC</li><li>TJSE</li><li>TJSP</li><li>TJTO</li><li>TRT 1ª a 24ª</li><li>TRF 1ª a 6ª</li><li>TREs</li><li>Justiça Militar</li><li>STJ</li><li>STF</li></ul>
     </div>
   </section>
 
@@ -366,6 +400,25 @@
     </div>
   </section>
 
+  <section class="secao conecta" id="conecta">
+    <div class="conteiner lado-a-lado">
+      <div class="texto surgir">
+        <h2>Como funciona a Conecta Jurídico</h2>
+        <p>Você monta um perfil curto, com foto, áreas e cidades onde atende. Na vitrine, os colegas mais perto de você aparecem primeiro.</p>
+        <ul class="lista-icones">
+            <li><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 11a3 3 0 1 0 6 0a3 3 0 0 0 -6 0"/><path d="M17.657 16.657l-4.243 4.243a2 2 0 0 1 -2.827 0l-4.244 -4.243a8 8 0 1 1 11.314 0z"/></svg><span><b>Quem atende a sua região aparece primeiro.</b> Filtre por área, estado e tipo de parceria.</span></li>
+            <li><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11.46 20.846a12 12 0 0 1 -7.96 -14.846a12 12 0 0 0 8.5 -3a12 12 0 0 0 8.5 3a12 12 0 0 1 -.09 7.06"/><path d="M15 19l2 2l4 -4"/></svg><span><b>Perfil ligado ao cadastro.</b> Nome e OAB vêm da conta do advogado, e o selo mostra quem confirmou a conta Google ou LinkedIn.</span></li>
+            <li><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 20h10"/><path d="M6 6l6 -1l6 1"/><path d="M12 3v17"/><path d="M9 12l-3 -6l-3 6a3 3 0 0 0 6 0"/><path d="M21 12l-3 -6l-3 6a3 3 0 0 0 6 0"/></svg><span><b>Sem comissão sobre a parceria.</b> O acordo de honorários é só entre vocês. A Conecta vem junto com o Meu Processo, sem custo a mais.</span></li>
+          </ul>
+        <div class="acoes"><a href="/login?tab=signup" class="botao botao-claro botao-grande">Criar conta e montar meu perfil</a></div>
+      </div>
+      <div class="surgir">
+        <div class="org-tela conecta-tela"><picture><source media="(max-width: 560px)" srcset="img/screenshots/home/conecta-celular-400.webp 400w, img/screenshots/home/conecta-celular-638.webp 638w" sizes="calc(100vw - 40px)" width="638" height="1024"><img src="img/screenshots/home/conecta-1320.webp" srcset="img/screenshots/home/conecta-640.webp 640w, img/screenshots/home/conecta-960.webp 960w, img/screenshots/home/conecta-1320.webp 1320w, img/screenshots/home/conecta-1760.webp 1760w" sizes="(max-width: 960px) calc(100vw - 48px), 620px" width="1760" height="1100" loading="lazy" decoding="async" alt="Tela Encontrar colegas da Conecta Jurídico, com filtros por área, estado e parceria e cartões de advogados agrupados por cidade"></picture></div>
+        <p class="conecta-nota">Perfis e fotos ilustrativos</p>
+      </div>
+    </div>
+  </section>
+
   <section class="secao suave" id="recursos">
     <div class="conteiner">
       <div class="surgir cabeca centro">
@@ -375,7 +428,7 @@
       <div class="bento cascata">
         <article class="peca peca-email">
           <div class="peca-texto"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2 -2h14a2 2 0 0 1 2 2v10a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-10z"/><path d="M3 7l9 6l9 -6"/></svg><h3>Intimação no seu e-mail</h3><p>Número, partes, data e link da publicação. No mesmo dia.</p></div>
-          <div class="peca-img peca-img-centro"><span class="ao-vivo"><i></i>Chegou agora</span><img src="img/screenshots/home/email-celular-450.webp" srcset="img/screenshots/home/email-celular-300.webp 300w, img/screenshots/home/email-celular-450.webp 450w, img/screenshots/home/email-celular-600.webp 600w, img/screenshots/home/email-celular-900.webp 900w" sizes="(max-width: 960px) calc(100vw - 88px), 330px" width="900" height="1700" loading="lazy" decoding="async" alt="E-mail com aviso de novas intimações, como aparece no celular"></div>
+          <div class="peca-img peca-img-centro"><img src="img/screenshots/home/email-celular-450.webp" srcset="img/screenshots/home/email-celular-300.webp 300w, img/screenshots/home/email-celular-450.webp 450w, img/screenshots/home/email-celular-600.webp 600w, img/screenshots/home/email-celular-900.webp 900w" sizes="(max-width: 960px) calc(100vw - 88px), 330px" width="900" height="1700" loading="lazy" decoding="async" alt="E-mail com aviso de novas intimações, como aparece no celular"></div>
         </article>
         <article class="peca peca-calendario">
           <div class="peca-texto"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7a2 2 0 0 1 2 -2h12a2 2 0 0 1 2 2v12a2 2 0 0 1 -2 2h-12a2 2 0 0 1 -2 -2v-12z"/><path d="M16 3v4"/><path d="M8 3v4"/><path d="M4 11h16"/></svg><h3>Calendário de prazos</h3><p>Prazos, audiências, tarefas e honorários no mesmo calendário.</p></div>
@@ -404,7 +457,7 @@
   <section class="secao" id="precos">
     <div class="conteiner">
       <div class="surgir cabeca centro">
-        <h2>Teste 30 dias grátis. Depois, preço simples.</h2>
+        <h2>30 dias grátis, depois um preço simples</h2>
         <p>Você usa tudo por 30 dias sem pagar nada e sem cadastrar cartão. Se gostar, escolhe o período e paga uma vez só.</p>
       </div>
       <div class="planos cascata">
@@ -462,6 +515,7 @@
         <details><summary>Meus dados ficam seguros? Lido com sigilo profissional.</summary><p>Sim. Os dados são armazenados com criptografia e nenhuma informação de cliente é compartilhada com terceiros. A plataforma segue a LGPD, e você pode excluir tudo a qualquer momento.</p></details>
         <details><summary>E se eu trabalhar sozinho, sem equipe?</summary><p>Funciona do mesmo jeito para advogado solo. O painel, o calendário de prazos e o monitoramento já resolvem a rotina. A equipe é um recurso a mais, para quando você precisar.</p></details>
         <details><summary>Como funcionam os alertas de prazo?</summary><p>Você cadastra o prazo no processo e escolhe com quantos dias de antecedência quer ser avisado: 1, 3 ou 7 dias. O e-mail vai para você e para os colaboradores ligados ao processo.</p></details>
+        <details><summary>O que é a Conecta Jurídico?</summary><p>É a rede de advogados dentro do Meu Processo. Você monta um perfil curto, com foto, áreas e cidades onde atende, e encontra colegas para assumir ou dividir uma causa, fazer audiência ou dar parecer. Vem junto com o Meu Processo, sem custo a mais, e não cobra comissão: o acordo de honorários é só entre os advogados.</p></details>
         <details><summary>Quanto custa o Meu Processo?</summary><p>Você testa grátis por 30 dias, sem cartão de crédito. Depois, R$ 34,90 por mês, R$ 180 por 6 meses ou R$ 300 por ano, em pagamento único por período. <a href="/precos">Ver os planos</a>.</p></details>
       </div>
     </div>
@@ -470,7 +524,7 @@
   <section class="final">
     <div class="conteiner">
       <div>
-        <h2>30 dias grátis com os seus próprios processos.</h2>
+        <h2>30 dias grátis com os seus próprios processos</h2>
         <p>Crie a conta, informe sua OAB e veja hoje mesmo o que o Diário publicou para você. Sem cartão de crédito.</p>
       </div>
       <div class="final-acoes">
@@ -487,7 +541,7 @@
       <a href="/" class="marca"><img src="img/images/logo-96.png" width="96" height="96" alt="Meu Processo"><span>MEU PROCESSO</span></a>
       <p>Gestão jurídica e monitoramento de processos para advogados brasileiros.</p>
     </div>
-    <nav aria-label="Produto"><b>Produto</b><a href="#como-funciona">Como funciona</a><a href="#recursos">Recursos</a><a href="/precos">Preços</a><a href="/calculadora-prazo-processual">Calculadora de prazo</a><a href="/blog/">Blog</a></nav>
+    <nav aria-label="Produto"><b>Produto</b><a href="#como-funciona">Como funciona</a><a href="#recursos">Recursos</a><a href="#conecta">Conecta Jurídico</a><a href="/precos">Preços</a><a href="/calculadora-prazo-processual">Calculadora de prazo</a><a href="/blog/">Blog</a></nav>
     <nav aria-label="Conta"><b>Conta</b><a href="/login?tab=signup">Criar conta</a><a href="/login">Entrar</a></nav>
     <nav aria-label="Institucional"><b>Institucional</b><a href="mailto:contato@meuprocesso.app.br">Contato</a><a href="/privacidade">Privacidade</a><a href="/termos">Termos de uso</a></nav>
   </div>
