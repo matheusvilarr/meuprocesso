@@ -32,6 +32,8 @@ ALTER TABLE public.conecta_config ENABLE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS "conecta_config_ler" ON public.conecta_config;
 CREATE POLICY "conecta_config_ler" ON public.conecta_config
   FOR SELECT TO authenticated USING (true);
+-- O projeto dá permissão total a authenticated em tabela nova: tira antes de liberar só o necessário (migration_conecta_permissoes.sql)
+REVOKE ALL ON public.conecta_config FROM anon, authenticated;
 GRANT SELECT ON public.conecta_config TO authenticated;
 GRANT SELECT, UPDATE ON public.conecta_config TO service_role;
 
@@ -105,6 +107,7 @@ CREATE POLICY "conecta_perfis_editar" ON public.conecta_perfis
 
 -- O advogado só escreve as colunas dele: status, nome, OAB e selos ficam de fora
 -- (mudam pela função abaixo ou pelo painel admin, com a service role).
+REVOKE ALL ON public.conecta_perfis FROM anon, authenticated;
 GRANT SELECT ON public.conecta_perfis TO authenticated;
 GRANT INSERT (user_id, foto_url, cidade, uf, atende, correspondente, areas, especialidades, tipos,
               instancias, formacao, inscrito_desde, frase, sobre, linkedin, instagram, aceitando, aparecer_busca)

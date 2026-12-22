@@ -189,6 +189,7 @@ antiga em aberto — parcial e adiantado de vários meses são o mesmo gesto.
 | `error_log` | `error_log`, `erros_navegador` | Erros dos crons (service role) e da tela do advogado (origem `navegador`, só pela RPC `registrar_erro_navegador`, com limite); só admins leem |
 | `avisos_sistema` | `aviso_sistema` | Faixa no topo do dashboard escrita pelo admin (painel → "Aviso aos advogados"); 1 ativo por vez |
 | `conecta_perfis`, `conecta_config` | `conecta_juridico` | Conecta Jurídico: perfil do advogado na rede e data de lançamento |
+| `conecta_propostas`, `conecta_mensagens`, `conecta_bloqueios`, `conecta_denuncias` | `conecta_conversas` | Conecta: proposta de parceria (aceita = conversa), chat, bloqueio e denúncia |
 
 Notas, comentários de processo e de cliente são editados por funções SQL atômicas
 (`anexar_`/`remover_nota_processo`, `..._comentario_processo`, `..._comentario_cliente`) —
@@ -457,7 +458,8 @@ do escritório. Motivo: a API do DJEN limita/bloqueia por IP e região, e a Verc
 ## Conecta Jurídico (`js/conecta.js`, `css/conecta.css`, página `#page-conecta`)
 
 Rede de advogados dentro do sistema: perfil curto + vitrine dos colegas, para parceria entre advogados.
-Feita por etapas; a etapa 1 (perfil e vitrine) está no código. Regras (Matheus, 21/12/2026):
+No código: perfil, vitrine, proposta de parceria, conversa (chat), bloquear/denunciar e a aba "Conecta Jurídico"
+do painel admin (`js/admin-conecta.js` → `api/admin.js?acao=conecta...` → `lib/conecta.js`). Regras (Matheus, 21/12/2026):
 - **Escondida até o lançamento:** o item do menu só aparece para admins enquanto `conecta_config.lancado_em`
   estiver vazio. Lançar = preencher essa data.
 - Quem já tinha conta no lançamento entra **pré-aprovado** (publica e já aparece); conta criada depois passa
@@ -467,6 +469,17 @@ Feita por etapas; a etapa 1 (perfil e vitrine) está no código. Regras (Matheus
   SQL (mudar nas duas).
 - Nome, OAB e selos (Google/LinkedIn = login com essa conta) vêm do cadastro; o advogado só grava as colunas do
   GRANT da migration. Salvar é inserir-ou-atualizar, não upsert (o UPDATE não pode tocar `user_id`).
+- **Proposta e conversa** (`migration_conecta_conversas.sql`): proposta aceita vira conversa. Toda escrita passa por
+  função do banco (`conecta_propor`, `_responder`, `_cancelar`, `_marcar_visto`) ou por RLS (mensagem, bloqueio,
+  denúncia): só perfil **aprovado** propõe/aceita/escreve; 10 propostas/dia; 30 dias depois de recusa; 1 conversa
+  aberta por dupla; proposta vence em 7 dias (calculado, sem cron — `CJ_VENCE_DIAS` na tela). Bloqueio vale nos dois
+  sentidos e o bloqueado não fica sabendo. Teste das regras: `supabase/teste_conecta_conversas.sql` (não grava nada).
+- Tempo real: Supabase Realtime em `conecta_mensagens`/`conecta_propostas`; se o canal cair, a tela confere a cada 30 s.
+- E-mail: proposta recebida e aceita saem na hora (`api/email-transacional` `tipo: 'conecta-aviso'`, só quem fez a
+  ação pede, até 10 min depois); mensagem não lida há 2h sai pelo cron de e-mail (`conectaLembretes`, 1 por conversa
+  por dia, horários só entre 7h e 22h); fila de aprovação/denúncia avisa os admins (`alertarAdmins`, 1 por dia).
+- **Lançar** = botão no painel admin (grava `lancado_em`); o e-mail de lançamento sai pelo painel, 40 por clique,
+  respeitando a cota da Resend, 1 por advogado (`notif_log` tipo `conecta-lancamento`).
 - Foto = a mesma do perfil do sistema (`uploadFotoPerfil`). Cobrança: nenhuma por enquanto; nunca no acordo
   entre advogados (Lei 8.906/94, art. 34, III) — se um dia cobrar, é na assinatura.
 - Planejamento, protótipo e próximas etapas: pasta `planejamento/` (fora do git, o repositório é público).
@@ -573,6 +586,10 @@ data dela, fora dos 100 não grava, "Novo"/e-mail só até 7 dias).
   -- anon só se a tela de login/landing precisar ler (raro)
   ```
   RLS continua obrigatório — o GRANT libera a API, a policy decide quais linhas cada um vê.
+- **Mas este projeto ainda dá permissão TOTAL a `authenticated` em tabela nova** (privilégio padrão do schema
+  public — conferido em 22/12/2026). GRANT por coluna (ex.: "o advogado não grava `status`") só vale se a migration
+  fizer antes `REVOKE ALL ON public.tabela FROM anon, authenticated;` — senão a coluna protegida continua gravável
+  pela API. Modelo: `migration_conecta_permissoes.sql`.
 - Erro "schema cache" → rodar `NOTIFY pgrst, 'reload schema';` no SQL Editor
 - **Todo `DELETE`/`UPDATE` em massa direto no banco (fora da UI) precisa filtrar por `user_id`**
   e mostrar um `SELECT` de prévia antes de rodar — em 08/10/2026 um delete sem esse filtro

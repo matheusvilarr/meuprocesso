@@ -1,18 +1,24 @@
 // Conecta Jurídico — rede de advogados dentro do Meu Processo (página #page-conecta, css/conecta.css).
-// Etapa 1: perfil (montar, editar, publicar) e vitrine dos colegas. Proposta e conversa vêm depois.
-// As regras valem no banco (supabase/migration_conecta_juridico.sql); a tela só acompanha:
+// Perfil (montar, editar, publicar), vitrine dos colegas, proposta de parceria e conversa.
+// As regras valem no banco (migration_conecta_juridico.sql e migration_conecta_conversas.sql); a tela só acompanha:
 //  - o menu só aparece para admins até conecta_config.lancado_em ser preenchido (lançamento);
 //  - qualquer advogado logado vê os perfis aprovados; publicar o seu exige cadastro completo;
-//  - nome, OAB e selos vêm do cadastro (função conecta_publicar_perfil), nunca do formulário.
+//  - nome, OAB e selos vêm do cadastro (função conecta_publicar_perfil), nunca do formulário;
+//  - proposta, aceite e mensagem só com perfil aprovado; limites contra abuso nas funções conecta_propor/_responder.
 'use strict';
 
 const CJ_AREAS = ['Cível', 'Trabalhista', 'Criminal', 'Família', 'Previdenciário', 'Tributário', 'Consumidor',
   'Empresarial', 'Imobiliário', 'Administrativo', 'Bancário', 'Ambiental'];
 const CJ_TIPOS = { assumo: 'Assumo a causa', divido: 'Divido a causa', audiencia: 'Faço audiência ou diligência', parecer: 'Dou parecer ou consultoria' };
 const CJ_TIPOS_CURTO = { assumo: 'Assume a causa', divido: 'Divide a causa', audiencia: 'Faz audiência', parecer: 'Dá parecer' };
+// O mesmo tipo, do lado de quem propõe (o mesmo texto do e-mail em lib/conecta.js)
+const CJ_PEDIDOS = { assumo: 'Assumir a causa', divido: 'Dividir a causa', audiencia: 'Audiência ou diligência', parecer: 'Parecer ou consultoria' };
 const CJ_INSTANCIAS = ['1ª instância', 'Tribunais', 'Tribunais superiores'];
 const CJ_REDES = { google: ['ti-brand-google', 'Google'], linkedin: ['ti-brand-linkedin', 'LinkedIn'], instagram: ['ti-brand-instagram', 'Instagram'] };
 const CJ_LIMITES = { areas: 4, especialidades: 8, correspondente: 15 };
+const CJ_MOTIVOS_RECUSA = { fora_area: 'Fora da minha área', sem_agenda: 'Sem agenda agora', regiao: 'Região que não atendo', outro: 'Outro motivo' };
+const CJ_MOTIVOS_DENUNCIA = { spam: 'Propaganda ou spam', ofensa: 'Ofensa ou desrespeito', golpe: 'Golpe ou pedido de dinheiro', captacao: 'Captação indevida de clientela', outro: 'Outro motivo' };
+const CJ_VENCE_DIAS = 7; // o mesmo prazo de conecta_responder no banco
 // Colunas que o advogado escreve (as mesmas do GRANT da migration)
 const CJ_CAMPOS = ['foto_url', 'cidade', 'uf', 'atende', 'correspondente', 'areas', 'especialidades', 'tipos',
   'instancias', 'formacao', 'inscrito_desde', 'frase', 'sobre', 'linkedin', 'instagram', 'aceitando', 'aparecer_busca'];
@@ -20,7 +26,8 @@ const CJ_CAMPOS = ['foto_url', 'cidade', 'uf', 'atende', 'correspondente', 'area
 const CJ_FOTO_OK = /^https:\/\/(ctsjhsdblallguftycqs\.supabase\.co\/storage\/v1\/object\/public\/avatars\/|lh3\.googleusercontent\.com\/)/;
 
 const CJ = { iniciado: false, lancado: false, carregado: false, aba: 'colegas', meu: null, form: null, colegas: [],
-  filtros: { area: '', uf: '', tipo: '', nome: '' }, salvando: false, erro: '' };
+  filtros: { area: '', uf: '', tipo: '', nome: '' }, salvando: false, erro: '',
+  propostas: [], perfis: {}, bloqueados: new Set(), conversa: null, msgs: {}, canal: null, enviando: false, semConversas: false };
 
 const cjNorm = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
 const cjMeta = () => window._user?.user_metadata || {};
@@ -42,7 +49,17 @@ async function conectaIniciar() {
   if (error) return; // migration ainda não rodada: a Conecta fica escondida
   CJ.lancado = !!data?.lancado_em;
   const nav = document.getElementById('nav-item-conecta');
-  if (nav && (CJ.lancado || window._isAdmin)) nav.style.display = 'flex';
+  if (!nav || !(CJ.lancado || window._isAdmin)) return;
+  nav.style.display = 'flex';
+  cjCarregarConversas();
+  cjTempoReal();
+  // Botões dos e-mails (lib/conecta.js): ?abrir=conecta (perfil), conecta-conversas, conecta-colegas
+  const abrir = typeof _paramsEntrada !== 'undefined' ? _paramsEntrada.get('abrir') || '' : '';
+  if (/^conecta(-conversas|-colegas)?$/.test(abrir) && !window._acessoRestrito) {
+    _paramsEntrada.delete('abrir');
+    CJ.aba = abrir === 'conecta' ? 'perfil' : abrir.slice(8);
+    showPage('conecta');
+  }
 }
 
 async function conectaAbrir() {
@@ -53,6 +70,7 @@ async function conectaAbrir() {
     _supabase.from('conecta_perfis').select('*').eq('user_id', uid).maybeSingle(),
     _supabase.from('conecta_perfis').select('*').eq('status', 'aprovado').eq('aparecer_busca', true)
       .neq('user_id', uid).order('aprovado_em', { ascending: false }).limit(500),
+    cjCarregarConversas(),
   ]);
   const erro = meu.error || colegas.error;
   if (erro) {
@@ -61,6 +79,7 @@ async function conectaAbrir() {
   }
   CJ.meu = meu.data;
   CJ.colegas = colegas.data || [];
+  CJ.colegas.forEach(p => { CJ.perfis[p.user_id] = p; });
   if (!CJ.form || !CJ.carregado) CJ.form = cjFormDe(CJ.meu);
   CJ.carregado = true;
   cjRender();
@@ -84,15 +103,17 @@ function cjRender() {
   const root = document.getElementById('cj-root');
   if (!root) return;
   if (!CJ.carregado) { root.innerHTML = '<div class="cj-vazio"><i class="ti ti-loader-2"></i>Carregando a Conecta Jurídico</div>'; return; }
-  const abas = [['colegas', 'ti-search', 'Encontrar colegas'], ['perfil', 'ti-user-circle', 'Meu perfil']];
+  const abas = [['colegas', 'ti-search', 'Encontrar colegas'], ['conversas', 'ti-messages', 'Conversas'], ['perfil', 'ti-user-circle', 'Meu perfil']];
   root.innerHTML = `
     ${CJ.lancado ? '' : '<div class="cj-info"><i class="ti ti-eye-off"></i><div>Antes do lançamento, só os admins veem a Conecta Jurídico.</div></div>'}
     ${cjFaixa()}
     <div class="cj-tabs" role="tablist">${abas.map(([k, ic, nome]) =>
-      `<button class="cj-tab ${CJ.aba === k ? 'on' : ''}" role="tab" aria-selected="${CJ.aba === k}" onclick="cjAba('${k}')"><i class="ti ${ic}"></i>${nome}</button>`).join('')}</div>
-    ${CJ.aba === 'perfil' ? cjTelaPerfil() : cjTelaColegas()}`;
+      `<button class="cj-tab ${CJ.aba === k ? 'on' : ''}" role="tab" aria-selected="${CJ.aba === k}" onclick="cjAba('${k}')"><i class="ti ${ic}"></i>${nome}${k === 'conversas' ? '<span class="cj-n" id="cj-conv-n"></span>' : ''}</button>`).join('')}</div>
+    ${CJ.aba === 'perfil' ? cjTelaPerfil() : CJ.aba === 'conversas' ? cjTelaConversas() : cjTelaColegas()}`;
+  cjAtualizarContador();
+  if (CJ.aba === 'conversas') cjDepoisDoPainel();
 }
-function cjAba(k) { CJ.aba = k; cjRender(); }
+function cjAba(k) { CJ.aba = k; if (k !== 'conversas') CJ.conversa = null; cjRender(); }
 
 function cjFaixa() {
   const falta = cjFaltaCadastro(), p = CJ.meu;
@@ -127,7 +148,7 @@ function cjResultados() {
   const f = CJ.filtros, busca = cjNorm(f.nome);
   const vazio = msg => `<div class="cj-vazio"><i class="ti ti-users"></i>${msg}</div>`;
   if (!CJ.colegas.length) return vazio('Ainda não há colegas publicados. Monte o seu e chame quem você conhece.');
-  const lista = CJ.colegas.filter(p => (!f.area || p.areas.includes(f.area))
+  const lista = CJ.colegas.filter(p => !CJ.bloqueados.has(p.user_id) && (!f.area || p.areas.includes(f.area))
     && (!f.uf || p.uf === f.uf || p.atende.includes(f.uf))
     && (!f.tipo || p.tipos.includes(f.tipo))
     && (!busca || cjNorm(`${p.nome} ${p.cidade} ${p.correspondente.join(' ')}`).includes(busca)));
@@ -135,7 +156,7 @@ function cjResultados() {
   const cidade = CJ.form?.cidade, uf = CJ.form?.uf || cjUfDaOab();
   const grupos = [
     cidade && uf && [`Em ${cidade}–${uf}`, p => cjNorm(p.cidade) === cjNorm(cidade) && p.uf === uf],
-    uf && [`No estado de ${uf} e quem atende ${uf}`, p => p.uf === uf || p.atende.includes(uf)],
+    uf && [`Atendem ${uf}`, p => p.uf === uf || p.atende.includes(uf)],
     [uf ? 'Outros estados' : 'Colegas', () => true],
   ].filter(Boolean);
   const usados = new Set();
@@ -211,7 +232,7 @@ function cjAbrirPerfil(id) {
         ${linha('Redes', [li, insta].filter(Boolean).join(' · '))}
       </div>
     </div>
-    <div class="cj-modal-f"><span class="cj-meta" style="margin-right:auto">Proposta de parceria e conversa chegam em breve.</span><button class="btn-secondary" onclick="cjFecharModal()">Fechar</button></div>`);
+    <div class="cj-modal-f">${cjAcaoProposta(p)}</div>`);
 }
 
 function cjModal(html) {
@@ -393,6 +414,389 @@ async function cjSalvar() {
   showToast(status === 'aprovado'
     ? (eraAprovado ? 'Perfil atualizado.' : 'Perfil publicado. Os colegas já te encontram na Conecta Jurídico.')
     : 'Perfil enviado para a equipe aprovar.');
+}
+
+// ── proposta de parceria e conversa ──
+// Cada proposta aceita vira uma conversa. Situação na tela: recebida | enviada | conversa | recusada | cancelada | vencida.
+const cjEu = () => window._user?.id;
+const cjOutro = c => (c.de === cjEu() ? c.para : c.de);
+function cjSituacao(c) {
+  if (c.status === 'aceita') return 'conversa';
+  if (c.status !== 'enviada') return c.status;
+  if (Date.now() - new Date(c.criado_em) > CJ_VENCE_DIAS * 864e5) return 'vencida';
+  return c.para === cjEu() ? 'recebida' : 'enviada';
+}
+function cjNaoLida(c) {
+  const visto = c.de === cjEu() ? c.visto_de : c.visto_para;
+  return c.status === 'aceita' && !!c.ultima_msg_em && (!visto || new Date(c.ultima_msg_em) > new Date(visto));
+}
+function cjAtualizarContador() {
+  const n = CJ.propostas.filter(c => cjSituacao(c) === 'recebida' || cjNaoLida(c)).length;
+  const nav = document.getElementById('badge-conecta');
+  if (nav) { nav.textContent = n; nav.style.display = n ? '' : 'none'; }
+  const tab = document.getElementById('cj-conv-n');
+  if (tab) tab.textContent = n || '';
+}
+const cjHora = d => d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+function cjDia(d, curto) {
+  const hoje = new Date(), ontem = new Date(Date.now() - 864e5);
+  if (d.toDateString() === hoje.toDateString()) return curto ? cjHora(d) : 'Hoje';
+  if (d.toDateString() === ontem.toDateString()) return 'Ontem';
+  return d.toLocaleDateString('pt-BR', curto ? { day: '2-digit', month: '2-digit' } : { day: 'numeric', month: 'long' });
+}
+
+async function cjCarregarConversas() {
+  // shortcut: as 200 propostas mais recentes; paginar quando alguém passar disso
+  const [prop, bloq] = await Promise.all([
+    _supabase.from('conecta_propostas').select('*').order('criado_em', { ascending: false }).limit(200),
+    _supabase.from('conecta_bloqueios').select('bloqueado'),
+  ]);
+  CJ.semConversas = !!prop.error; // migration_conecta_conversas.sql ainda não rodada
+  if (prop.error) return;
+  CJ.propostas = prop.data || [];
+  CJ.bloqueados = new Set((bloq.data || []).map(x => x.bloqueado));
+  await cjGarantirPerfis(CJ.propostas.map(cjOutro));
+  cjAtualizarContador();
+}
+async function cjGarantirPerfis(ids) {
+  const faltam = [...new Set(ids)].filter(id => !CJ.perfis[id]);
+  if (!faltam.length) return;
+  const { data } = await _supabase.from('conecta_perfis').select('*').in('user_id', faltam);
+  (data || []).forEach(p => { CJ.perfis[p.user_id] = p; });
+}
+async function cjCarregarMensagens(id) {
+  // shortcut: as 500 primeiras mensagens da conversa; paginar se alguma conversa passar disso
+  const { data, error } = await _supabase.from('conecta_mensagens').select('*').eq('proposta_id', id).order('id').limit(500);
+  if (!error) CJ.msgs[id] = data || [];
+}
+
+// Tempo real: mensagem nova e proposta respondida chegam sem recarregar. Se o canal cair, confere a cada 30 s.
+function cjTempoReal() {
+  if (CJ.canal || !_supabase.channel) return;
+  CJ.canal = _supabase.channel('conecta')
+    .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'conecta_mensagens' }, ({ new: m }) => cjChegouMensagem(m))
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'conecta_propostas' }, ({ new: c }) => cjChegouProposta(c))
+    .subscribe();
+  setInterval(async () => {
+    if (document.visibilityState !== 'visible' || CJ.canal.state === 'joined') return;
+    await cjCarregarConversas();
+    if (CJ.conversa && CJ.msgs[CJ.conversa]) await cjCarregarMensagens(CJ.conversa);
+    cjRedesenharConversas();
+  }, 30000);
+}
+async function cjChegouProposta(c) {
+  if (!c?.id) return;
+  const i = CJ.propostas.findIndex(x => x.id === c.id);
+  if (i >= 0) CJ.propostas[i] = c; else CJ.propostas.unshift(c);
+  await cjGarantirPerfis([cjOutro(c)]);
+  cjAtualizarContador();
+  cjRedesenharConversas();
+}
+function cjChegouMensagem(m) {
+  if (!m?.id) return;
+  const lista = CJ.msgs[m.proposta_id];
+  if (lista && !lista.some(x => x.id === m.id)) lista.push(m);
+  const c = CJ.propostas.find(x => x.id === m.proposta_id);
+  if (c) {
+    c.ultima_msg_em = m.criado_em;
+    if (m.autor === cjEu()) c[c.de === cjEu() ? 'visto_de' : 'visto_para'] = m.criado_em;
+  }
+  if (m.autor !== cjEu() && CJ.conversa === m.proposta_id && cjVendoConversa()) cjMarcarVisto(c);
+  cjAtualizarContador();
+  cjRedesenharConversas();
+}
+const cjVendoConversa = () => document.visibilityState === 'visible' && document.getElementById('cj-msgs');
+function cjMarcarVisto(c) {
+  if (!c || !cjNaoLida(c)) return;
+  c[c.de === cjEu() ? 'visto_de' : 'visto_para'] = new Date().toISOString();
+  _supabase.rpc('conecta_marcar_visto', { p_id: c.id });
+  cjAtualizarContador();
+}
+document.addEventListener('visibilitychange', () => {
+  if (cjVendoConversa()) { cjMarcarVisto(CJ.propostas.find(x => x.id === CJ.conversa)); cjRedesenharConversas(); }
+});
+
+// Redesenha a lista e as mensagens sem refazer o campo de texto (não perde o que está sendo digitado).
+function cjRedesenharConversas() {
+  const lista = document.getElementById('cj-conv-lista');
+  if (!lista) return;
+  lista.innerHTML = cjListaConversas();
+  const c = CJ.propostas.find(x => x.id === CJ.conversa);
+  const painel = document.getElementById('cj-painel');
+  if (!c || !painel) return;
+  if (painel.dataset.sit !== cjSituacao(c) + CJ.bloqueados.has(cjOutro(c))) { painel.outerHTML = cjPainel(c); cjDepoisDoPainel(); return; }
+  const box = document.getElementById('cj-msgs');
+  if (!box) return;
+  const noFim = box.scrollHeight - box.scrollTop - box.clientHeight < 80;
+  box.innerHTML = cjMensagensHtml(c);
+  if (noFim) box.scrollTop = box.scrollHeight;
+}
+
+function cjTelaConversas() {
+  if (CJ.semConversas) return '<div class="cj-vazio"><i class="ti ti-messages-off"></i>As conversas ainda não estão disponíveis.</div>';
+  const c = CJ.propostas.find(x => x.id === CJ.conversa);
+  return `<div class="cj-conv ${c ? 'com-aberta' : ''}">
+    <aside class="cj-conv-lista" id="cj-conv-lista" aria-label="Propostas e conversas">${cjListaConversas()}</aside>
+    ${c ? cjPainel(c) : `<section class="cj-painel" id="cj-painel"><div class="cj-painel-nada"><i class="ti ti-messages"></i>${CJ.propostas.length ? 'Escolha uma conversa ou proposta.' : 'Quando você propuser parceria a um colega, ou receber uma proposta, ela aparece aqui.'}</div></section>`}
+  </div>`;
+}
+
+function cjListaConversas() {
+  if (!CJ.propostas.length) return `<div class="cj-conv-vazia">Nenhuma proposta ainda.<button class="cj-link" onclick="cjAba('colegas')">Encontrar colegas</button></div>`;
+  const grupos = [
+    ['Propostas para você', c => cjSituacao(c) === 'recebida'],
+    ['Conversas', c => cjSituacao(c) === 'conversa'],
+    ['Aguardando resposta', c => cjSituacao(c) === 'enviada'],
+    ['Encerradas', c => ['recusada', 'cancelada', 'vencida'].includes(cjSituacao(c))],
+  ];
+  const ordem = c => new Date(c.ultima_msg_em || c.criado_em);
+  return grupos.map(([titulo, entra]) => {
+    const g = CJ.propostas.filter(entra).sort((a, b) => ordem(b) - ordem(a));
+    return g.length ? `<div class="cj-conv-grupo">${titulo}</div>${g.map(cjItemConversa).join('')}` : '';
+  }).join('');
+}
+
+function cjItemConversa(c) {
+  const p = CJ.perfis[cjOutro(c)] || {}, sit = cjSituacao(c), nova = cjNaoLida(c) || sit === 'recebida';
+  const resumo = {
+    recebida: `${_esc(c.area)} · ${CJ_PEDIDOS[c.tipo] || ''}`,
+    conversa: `${_esc(c.area)} · ${CJ_PEDIDOS[c.tipo] || ''}`,
+    enviada: 'Aguardando resposta',
+    recusada: c.de === cjEu() ? `Recusada: ${CJ_MOTIVOS_RECUSA[c.motivo_recusa] || 'sem motivo'}` : 'Você recusou',
+    cancelada: 'Cancelada',
+    vencida: 'Venceu sem resposta',
+  }[sit];
+  return `<button class="cj-conv-item ${c.id === CJ.conversa ? 'on' : ''} ${nova ? 'nova' : ''}" onclick="cjAbrirConversa('${_jsArg(c.id)}')">
+    ${cjAvatar(p.foto_url, 40)}
+    <span class="txt"><span class="l1"><span class="nome">${_esc(p.nome || 'Colega')}</span><time>${cjDia(new Date(c.ultima_msg_em || c.criado_em), true)}</time></span>
+      <span class="l2">${resumo}</span></span>
+    ${nova ? '<span class="ponto" aria-label="Novo"></span>' : ''}
+  </button>`;
+}
+
+function cjPainel(c) {
+  const outro = cjOutro(c), p = CJ.perfis[outro] || {}, sit = cjSituacao(c), bloqueei = CJ.bloqueados.has(outro);
+  const eu = c.de === cjEu();
+  const vence = Math.max(1, Math.ceil(CJ_VENCE_DIAS - (Date.now() - new Date(c.criado_em)) / 864e5));
+  const prazo = c.prazo ? new Date(c.prazo + 'T12:00').toLocaleDateString('pt-BR') : '';
+  // Na conversa, a proposta fica recolhida numa linha (clique para ver); antes do aceite, aberta.
+  const cartao = `<details class="cj-prop" ${sit === 'conversa' ? '' : 'open'}>
+    <summary class="cj-prop-t"><span class="t">${eu ? 'Sua proposta' : `Proposta de ${_esc((p.nome || 'colega').split(' ')[0])}`}<span class="cj-prop-resumo"> · ${_esc(c.area)} · ${CJ_PEDIDOS[c.tipo] || ''}</span></span>
+      <span class="q">${cjDia(new Date(c.criado_em), true)}<i class="ti ti-chevron-down"></i></span></summary>
+    <div class="cj-prop-d">${_esc(c.area)} · ${CJ_PEDIDOS[c.tipo] || ''}${c.onde ? ` · ${_esc(c.onde)}` : ''}${prazo ? ` · <b>prazo até ${prazo}</b>` : ''}</div>
+    <div class="cj-prop-txt">${_esc(c.texto)}</div>
+  </details>`;
+  const rodape = {
+    recebida: `<div class="cj-prop-acoes">
+        <button class="btn-primary" onclick="cjResponder('${_jsArg(c.id)}', true)"><i class="ti ti-check"></i> Aceitar e conversar</button>
+        <select class="cj-in" id="cj-motivo" aria-label="Motivo da recusa">${Object.entries(CJ_MOTIVOS_RECUSA).map(([k, t]) => `<option value="${k}">${t}</option>`).join('')}</select>
+        <button class="btn-secondary" onclick="cjResponder('${_jsArg(c.id)}', false)">Recusar</button>
+      </div><div class="cj-meta">Sem resposta, a proposta vence em ${vence} ${vence === 1 ? 'dia' : 'dias'}. Quem propôs recebe só o motivo escolhido.</div>`,
+    enviada: `<div class="cj-prop-acoes"><span class="cj-meta">Aguardando resposta. Vence em ${vence} ${vence === 1 ? 'dia' : 'dias'}.</span>
+        <button class="btn-secondary" onclick="cjCancelar('${_jsArg(c.id)}')">Cancelar proposta</button></div>`,
+    recusada: `<div class="cj-info"><i class="ti ti-info-circle"></i><div>${eu ? `O colega recusou: ${CJ_MOTIVOS_RECUSA[c.motivo_recusa] || 'sem motivo'}. Tente outro colega na vitrine.` : 'Você recusou esta proposta.'}</div></div>`,
+    cancelada: `<div class="cj-info"><i class="ti ti-info-circle"></i><div>${eu ? 'Você cancelou' : 'O colega cancelou'} esta proposta.</div></div>`,
+    vencida: `<div class="cj-info"><i class="ti ti-info-circle"></i><div>A proposta venceu sem resposta em ${CJ_VENCE_DIAS} dias.${eu ? ' Tente outro colega na vitrine.' : ''}</div></div>`,
+  }[sit] || '';
+  const conversa = sit !== 'conversa' ? '' : `
+    <div class="cj-msgs" id="cj-msgs" aria-live="polite">${cjMensagensHtml(c)}</div>
+    ${bloqueei
+      ? `<div class="cj-escrever bloqueado">Você bloqueou este colega.<button class="cj-link" onclick="cjBloquear('${_jsArg(outro)}', false)">Desbloquear</button></div>`
+      : `<div class="cj-escrever">
+          <div class="cj-cuidado"><i class="ti ti-shield-lock"></i>Evite dados sensíveis do cliente aqui. Para trabalhar no processo, use Parceiros.</div>
+          <div class="cj-escrever-linha">
+            <textarea class="cj-in" id="cj-texto" rows="1" maxlength="2000" placeholder="Escreva uma mensagem" aria-label="Mensagem"
+              onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();cjEnviar()}" oninput="this.style.height='auto';this.style.height=Math.min(this.scrollHeight,160)+'px'"></textarea>
+            <button class="btn-primary" onclick="cjEnviar()" aria-label="Enviar"><i class="ti ti-send"></i></button>
+          </div></div>`}`;
+  return `<section class="cj-painel" id="cj-painel" data-sit="${sit}${bloqueei}">
+    <div class="cj-painel-h">
+      <button class="cj-icone-btn cj-voltar" onclick="cjVoltarLista()" aria-label="Voltar para a lista"><i class="ti ti-arrow-left"></i></button>
+      ${cjAvatar(p.foto_url, 40)}
+      <div style="min-width:0;flex:1"><div class="cj-nome">${_esc(p.nome || 'Colega')}</div><div class="cj-oab">${p.oab ? `OAB/${_esc(cjOabTexto(p.oab))}` : ''}${p.cidade ? ` · ${_esc(p.cidade)}–${_esc(p.uf || '')}` : ''}</div></div>
+      <button class="cj-icone-btn" onclick="cjBloquear('${_jsArg(outro)}', ${!bloqueei})" title="${bloqueei ? 'Desbloquear' : 'Bloquear'}" aria-label="${bloqueei ? 'Desbloquear' : 'Bloquear'}"><i class="ti ti-${bloqueei ? 'lock-open' : 'ban'}"></i></button>
+      <button class="cj-icone-btn" onclick="cjDenunciarAbrir('${_jsArg(c.id)}')" title="Denunciar" aria-label="Denunciar"><i class="ti ti-flag"></i></button>
+    </div>
+    ${cartao}${rodape}${conversa}
+  </section>`;
+}
+
+function cjMensagensHtml(c) {
+  const lista = CJ.msgs[c.id];
+  if (!lista) return '<div class="cj-msgs-nota">Carregando</div>';
+  if (!lista.length) return '<div class="cj-msgs-nota">Proposta aceita. Escreva a primeira mensagem.</div>';
+  const visto = c.de === cjEu() ? c.visto_para : c.visto_de;
+  const ultimaMinha = [...lista].reverse().find(m => m.autor === cjEu());
+  let dia = '';
+  return lista.map(m => {
+    const d = new Date(m.criado_em), k = d.toDateString();
+    const sep = k !== dia ? `<div class="cj-dia">${cjDia(d)}</div>` : '';
+    dia = k;
+    const lida = m === ultimaMinha && visto && new Date(visto) >= d ? ' · visto' : '';
+    return `${sep}<div class="cj-msg ${m.autor === cjEu() ? 'minha' : ''}"><div class="bolha">${_esc(m.texto)}</div><div class="hora">${cjHora(d)}${lida}</div></div>`;
+  }).join('');
+}
+
+async function cjAbrirConversa(id) {
+  CJ.conversa = id; CJ.aba = 'conversas';
+  if (document.getElementById('page-conecta')?.classList.contains('active')) cjRender(); else showPage('conecta');
+}
+function cjVoltarLista() { CJ.conversa = null; cjRender(); }
+
+// Depois de desenhar o painel: carrega as mensagens, desce até a última e marca como visto.
+async function cjDepoisDoPainel() {
+  const c = CJ.propostas.find(x => x.id === CJ.conversa);
+  if (!c || cjSituacao(c) !== 'conversa') return;
+  if (!CJ.msgs[c.id]) { await cjCarregarMensagens(c.id); cjRedesenharConversas(); }
+  const box = document.getElementById('cj-msgs');
+  if (box) box.scrollTop = box.scrollHeight;
+  if (cjVendoConversa()) { cjMarcarVisto(c); document.getElementById('cj-conv-lista').innerHTML = cjListaConversas(); }
+  if (window.matchMedia('(pointer: fine)').matches) document.getElementById('cj-texto')?.focus();
+}
+
+async function cjEnviar() {
+  const ta = document.getElementById('cj-texto'), texto = ta?.value.trim();
+  if (!texto || CJ.enviando) return;
+  CJ.enviando = true;
+  const { data, error } = await _supabase.from('conecta_mensagens')
+    .insert({ proposta_id: CJ.conversa, autor: cjEu(), texto }).select().single();
+  CJ.enviando = false;
+  if (error) return showToast(error.code === '42501' ? 'Não foi possível enviar. A conversa foi bloqueada ou o seu perfil não está publicado.' : `Não deu para enviar: ${error.message}`, 'error');
+  ta.value = ''; ta.style.height = 'auto';
+  cjChegouMensagem(data);
+  const box = document.getElementById('cj-msgs');
+  if (box) box.scrollTop = box.scrollHeight;
+}
+
+// O e-mail é um extra: o aviso no sistema já chegou pelo banco, então falha aqui não incomoda ninguém.
+async function cjAvisarPorEmail(evento, id) {
+  try {
+    const { data: { session } } = await _supabase.auth.getSession();
+    await fetch('/api/email-transacional', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session?.access_token}` },
+      body: JSON.stringify({ tipo: 'conecta-aviso', evento, id }),
+    });
+  } catch (_) { /* sem e-mail desta vez */ }
+}
+
+async function cjResponder(id, aceitar) {
+  const motivo = document.getElementById('cj-motivo')?.value || 'outro';
+  if (!aceitar && !(await _confirmar(`O colega recebe só o motivo: "${CJ_MOTIVOS_RECUSA[motivo]}".`, 'Recusar a proposta?', { textoOk: 'Recusar' }))) return;
+  const { error } = await _supabase.rpc('conecta_responder', { p_id: id, p_aceitar: aceitar, p_motivo: aceitar ? null : motivo });
+  if (error) return showToast(error.message, 'error');
+  if (aceitar) cjAvisarPorEmail('aceita', id);
+  await cjCarregarConversas();
+  cjRender();
+  showToast(aceitar ? 'Proposta aceita. Agora vocês podem conversar.' : 'Proposta recusada.', aceitar ? 'success' : undefined);
+}
+
+async function cjCancelar(id) {
+  if (!(await _confirmar('O colega deixa de ver esta proposta como pendente.', 'Cancelar a proposta?', { textoOk: 'Cancelar proposta' }))) return;
+  const { error } = await _supabase.rpc('conecta_cancelar', { p_id: id });
+  if (error) return showToast(error.message, 'error');
+  await cjCarregarConversas();
+  cjRender();
+}
+
+async function cjBloquear(id, bloquear) {
+  const nome = (CJ.perfis[id]?.nome || 'este colega').split(' ')[0];
+  if (bloquear && !(await _confirmar(`${nome} some da sua vitrine e vocês não conseguem mais mandar proposta nem mensagem um ao outro. ${nome} não é avisado. Dá para desbloquear depois.`, `Bloquear ${nome}?`, { textoOk: 'Bloquear', perigo: true }))) return;
+  const q = bloquear
+    ? _supabase.from('conecta_bloqueios').insert({ quem: cjEu(), bloqueado: id })
+    : _supabase.from('conecta_bloqueios').delete().eq('quem', cjEu()).eq('bloqueado', id);
+  const { error } = await q;
+  if (error && error.code !== '23505') return showToast(`Não deu: ${error.message}`, 'error');
+  if (bloquear) CJ.bloqueados.add(id); else CJ.bloqueados.delete(id);
+  cjRender();
+  showToast(bloquear ? `${nome} foi bloqueado.` : `${nome} foi desbloqueado.`);
+}
+
+function cjDenunciarAbrir(id) {
+  const c = CJ.propostas.find(x => x.id === id), p = CJ.perfis[cjOutro(c)] || {};
+  cjModal(`
+    <div class="cj-modal-h">Denunciar ${_esc((p.nome || 'colega').split(' ')[0])}<button class="cj-icone-btn" onclick="cjFecharModal()" aria-label="Fechar"><i class="ti ti-x"></i></button></div>
+    <div class="cj-modal-b">
+      <p class="cj-intro">A equipe do Meu Processo lê a proposta e as mensagens desta conversa para decidir. ${_esc((p.nome || 'O colega').split(' ')[0])} não fica sabendo quem denunciou.</p>
+      <fieldset class="cj-radios"><legend class="cj-lbl">Motivo</legend>
+        ${Object.entries(CJ_MOTIVOS_DENUNCIA).map(([k, t], i) => `<label><input type="radio" name="cj-den-motivo" value="${k}" ${i ? '' : 'checked'}>${t}</label>`).join('')}
+      </fieldset>
+      <label class="cj-lbl" for="cj-den-texto">O que aconteceu <small>opcional</small></label>
+      <textarea class="cj-in" id="cj-den-texto" maxlength="600"></textarea>
+    </div>
+    <div class="cj-modal-f"><button class="btn-secondary" onclick="cjFecharModal()">Cancelar</button>
+      <button class="btn-primary" onclick="cjDenunciar('${_jsArg(id)}')">Enviar denúncia</button></div>`);
+}
+async function cjDenunciar(id) {
+  const c = CJ.propostas.find(x => x.id === id);
+  const motivo = document.querySelector('input[name="cj-den-motivo"]:checked')?.value || 'outro';
+  const texto = document.getElementById('cj-den-texto').value.trim() || null;
+  const { error } = await _supabase.from('conecta_denuncias').insert({ quem: cjEu(), denunciado: cjOutro(c), proposta_id: id, motivo, texto });
+  if (error) return showToast(`Não deu para enviar: ${error.message}`, 'error');
+  cjFecharModal();
+  showToast('Denúncia enviada. A equipe do Meu Processo vai analisar.', 'success');
+}
+
+// Botões do rodapé do perfil do colega: o que dá para fazer com ele agora.
+function cjAcaoProposta(p) {
+  const fechar = '<button class="btn-secondary" onclick="cjFecharModal()">Fechar</button>';
+  const nota = t => `<span class="cj-meta" style="margin-right:auto">${t}</span>`;
+  const aberta = CJ.propostas.find(c => cjOutro(c) === p.user_id && ['conversa', 'recebida', 'enviada'].includes(cjSituacao(c)));
+  if (aberta) return `${fechar}<button class="btn-primary" onclick="cjFecharModal();cjAbrirConversa('${_jsArg(aberta.id)}')">${cjSituacao(aberta) === 'conversa' ? 'Abrir conversa' : 'Ver proposta'}</button>`;
+  if (CJ.semConversas) return fechar;
+  if (p.aceitando === false) return nota('Não está aceitando parcerias agora.') + fechar;
+  const falta = cjFaltaCadastro();
+  if (falta) return nota(`Para propor parceria, complete seu cadastro: falta ${falta}.`) + fechar
+    + '<button class="btn-primary" onclick="cjFecharModal();_abrirCompletarCadastro()">Completar cadastro</button>';
+  if (CJ.meu?.status !== 'aprovado') return nota('Para propor parceria, publique o seu perfil primeiro.') + fechar
+    + `<button class="btn-primary" onclick="cjFecharModal();cjAba('perfil')">Montar meu perfil</button>`;
+  return `${fechar}<button class="btn-primary" onclick="cjProporAbrir('${_jsArg(p.user_id)}')"><i class="ti ti-send"></i> Propor parceria</button>`;
+}
+
+function cjProporAbrir(id) {
+  const p = CJ.perfis[id];
+  if (!p) return;
+  const primeiro = _esc((p.nome || 'colega').split(' ')[0]);
+  const tipos = (p.tipos?.length ? p.tipos : Object.keys(CJ_TIPOS));
+  const areas = (p.areas?.length ? p.areas : CJ_AREAS);
+  cjModal(`
+    <div class="cj-modal-h">Propor parceria para ${primeiro}<button class="cj-icone-btn" onclick="cjFecharModal()" aria-label="Fechar"><i class="ti ti-x"></i></button></div>
+    <div class="cj-modal-b cj-form-prop">
+      <div class="cj-linha cj-campo">
+        <div><label class="cj-lbl" for="cj-p-area">Área da causa</label><select class="cj-in" id="cj-p-area">${areas.map(a => `<option>${_esc(a)}</option>`).join('')}</select></div>
+        <div><label class="cj-lbl" for="cj-p-onde">Onde <small>comarca ou tribunal</small></label><input class="cj-in" id="cj-p-onde" maxlength="80" placeholder="Ex.: Goiânia–GO, TRT18"></div>
+      </div>
+      <fieldset class="cj-campo cj-radios"><legend class="cj-lbl">O que você precisa</legend>
+        ${tipos.map((k, i) => `<label><input type="radio" name="cj-p-tipo" value="${k}" ${i ? '' : 'checked'}>${CJ_PEDIDOS[k]}</label>`).join('')}
+      </fieldset>
+      <div class="cj-campo"><label class="cj-lbl" for="cj-p-prazo">Tem prazo correndo? <small>opcional</small></label><input class="cj-in" id="cj-p-prazo" type="date" style="max-width:200px"></div>
+      <div class="cj-campo"><label class="cj-lbl" for="cj-p-texto">Conte em poucas linhas <small>sem nome nem dados do cliente</small></label>
+        <textarea class="cj-in" id="cj-p-texto" maxlength="400" placeholder="Ex.: Reclamação de horas extras de motorista de transportadora. Já tenho a procuração e os documentos." oninput="document.getElementById('cj-p-n').textContent=this.value.length+'/400'"></textarea>
+        <div class="cj-contador" id="cj-p-n">0/400</div></div>
+      <span class="cj-erro" id="cj-p-erro" role="alert"></span>
+    </div>
+    <div class="cj-modal-f"><span class="cj-meta" style="margin-right:auto">${primeiro} responde em até ${CJ_VENCE_DIAS} dias. O acordo de honorários é só entre vocês.</span>
+      <button class="btn-secondary" onclick="cjFecharModal()">Cancelar</button>
+      <button class="btn-primary" id="cj-p-enviar" onclick="cjProporEnviar('${_jsArg(id)}')"><i class="ti ti-send"></i> Enviar proposta</button></div>`);
+  document.getElementById('cj-p-texto').focus();
+}
+
+async function cjProporEnviar(id) {
+  const v = k => document.getElementById(`cj-p-${k}`).value.trim();
+  const erro = document.getElementById('cj-p-erro'), btn = document.getElementById('cj-p-enviar');
+  if (v('texto').length < 20) { erro.textContent = 'Conte um pouco mais sobre a causa (pelo menos 20 letras).'; return; }
+  btn.disabled = true;
+  const { data: novaId, error } = await _supabase.rpc('conecta_propor', {
+    p_para: id, p_area: v('area'), p_onde: v('onde') || null, p_prazo: v('prazo') || null, p_texto: v('texto'),
+    p_tipo: document.querySelector('input[name="cj-p-tipo"]:checked')?.value,
+  });
+  btn.disabled = false;
+  if (error) { erro.textContent = error.message.replace(/^PERFIL: /, ''); return; }
+  cjFecharModal();
+  cjAvisarPorEmail('proposta', novaId);
+  await cjCarregarConversas();
+  showToast('Proposta enviada. Você recebe o aviso quando o colega responder.', 'success');
+  cjAbrirConversa(novaId);
 }
 
 if (window._user) conectaIniciar();

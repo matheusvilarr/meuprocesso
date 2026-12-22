@@ -2,7 +2,7 @@
 # e uma logo pequena, usando o próprio Chromium do Playwright (sem Pillow).
 # O navegador escolhe pelo srcset a menor que serve pra tela — no celular a foto do
 # topo cai de 252 KB pra ~30 KB. Rodar depois de fotografar.py.
-import base64, subprocess, time
+import base64, subprocess, sys, time
 from pathlib import Path
 from playwright.sync_api import sync_playwright
 
@@ -23,6 +23,10 @@ TAMANHOS = {
     "calendario-recorte":  [480, 720, 1080, 1400],
     "honorarios-recorte":  [640, 960, 1320, 1760],
     "email-celular":       [300, 450, 600, 900],
+    "conecta":             [640, 960, 1320, 1760],
+    "conecta-helena":      [400, 640, 900],
+    "conecta-cartao-recorte": [320, 480, 628],
+    "conecta-celular":     [400, 638],
 }
 LOGO = [("img/images/logo.png", "img/images/logo-96.png", 96)]
 
@@ -45,13 +49,14 @@ try:
     b = p.chromium.launch(); pg = b.new_page()
     pg.goto(BASE + "/termos")
     for nome, larguras in TAMANHOS.items():
+        if sys.argv[1:] and nome not in sys.argv[1:]: continue  # só as fotos pedidas
         origem = f"{BASE}/img/screenshots/home/{nome}.jpg"
         for L in larguras:
             dados, w, h = pg.evaluate(JS, [origem, L, "image/webp", 0.8])
             destino = PASTA / f"{nome}-{w}.webp"
             destino.write_bytes(base64.b64decode(dados.split(",", 1)[1]))
             print(f"{destino.name:32} {w}x{h}  {destino.stat().st_size/1024:.0f} KB")
-    for origem, destino, L in LOGO:
+    for origem, destino, L in ([] if sys.argv[1:] else LOGO):
         dados, w, h = pg.evaluate(JS, [f"{BASE}/{origem}", L, "image/png", None])
         (REPO / destino).write_bytes(base64.b64decode(dados.split(",", 1)[1]))
         print(f"{destino:32} {w}x{h}  {(REPO / destino).stat().st_size/1024:.0f} KB")

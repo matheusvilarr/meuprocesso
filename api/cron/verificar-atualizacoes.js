@@ -9,6 +9,7 @@ import { timingSafeEqual } from 'node:crypto';
 import { usuariosComAcesso, enviarAvisoReativacao, enviarEmail, tituloProcesso, novidadesParaEmail,
          tokenDescadastro, linkDescadastro, definirDescadastro, lerOab, alertarAdmins,
          linkConfirmarCadastro, validarLinkConfirmarCadastro } from '../../lib/sync-comum.js';
+import { conectaLembretes } from '../../lib/conecta.js';
 // Conta de parcelas/pagamentos de honorários — o MESMO arquivo que a tela usa
 // (dashboard.html carrega como <script>), pra e-mail e tela nunca discordarem
 // sobre o que está vencido. Expõe globalThis.HonCalc.
@@ -57,6 +58,8 @@ export default async function handler(req, res) {
   const tipo = tipoOverride || (horaUTC < 14 ? 'morning' : horaUTC < 18 ? 'afternoon' : 'evening');
 
   try {
+    // Conecta: mensagem não lida há 2h. Todos os horários agendados ficam entre 7h e 22h de Brasília; não derruba o resto.
+    if (tipo !== 'instant') await conectaLembretes(admin);
     if (tipo === 'instant')           return await rodarInstant(admin, res, hoje);
     if (tipo === 'morning')           return await rodarMorning(admin, res, hoje);
     if (tipo === 'afternoon')         return await rodarAfternoon(admin, res, hoje);

@@ -5,6 +5,7 @@
 // O e-mail de "acesso liberado" é enviado pelo api/admin.js.
 
 import { createClient } from '@supabase/supabase-js';
+import { avisarConecta } from '../lib/conecta.js';
 
 const SUPA_URL      = 'https://ctsjhsdblallguftycqs.supabase.co';
 const SUPA_ANON_KEY = 'sb_publishable_i2UzINt5Xv1QthMl1M0Tgw_iNkiO0K1';
@@ -66,6 +67,17 @@ export default async function handler(req, res) {
     ]);
     const falhas = envios.filter(e => e.status === 'rejected').map(e => String(e.reason?.message || e.reason));
     return res.json({ ok: true, ...(falhas.length ? { avisos: falhas } : {}) });
+  }
+
+  // Conecta Jurídico: proposta recebida / aceita. lib/conecta.js confere que quem pede é quem fez a ação.
+  if (tipo === 'conecta-aviso') {
+    if (!process.env.SUPABASE_SERVICE_KEY) return res.status(500).json({ erro: 'SUPABASE_SERVICE_KEY não configurada.' });
+    try {
+      const r = await avisarConecta(createClient(SUPA_URL, process.env.SUPABASE_SERVICE_KEY), user, req.body);
+      return res.status(r.erro ? 400 : 200).json(r);
+    } catch (e) {
+      return res.status(500).json({ erro: e.message });
+    }
   }
 
   return res.status(400).json({ erro: 'tipo inválido.' });

@@ -4,6 +4,7 @@ import { repararDatajudIndex, sincronizarDatajud } from './cron/sincronizar.js';
 import emailHandler from './cron/verificar-atualizacoes.js';
 import djenCadernosHandler from '../lib/djen-cadernos.js';
 import { ehMovDJEN, abrirExecucao, fecharExecucao, registrarEnvio, INDICES_FORA_DO_DATAJUD } from '../lib/sync-comum.js';
+import { conectaAdmin } from '../lib/conecta.js';
 
 const SUPA_URL         = 'https://ctsjhsdblallguftycqs.supabase.co';
 const SUPA_SERVICE_KEY = process.env.SUPABASE_SERVICE_KEY;
@@ -846,6 +847,7 @@ export default async function handler(req, res) {
   if (acao === 'pendentes')     return acaoPendentes(req, res, admin);
   if (acao === 'djen-cadernos') return acaoDjenCadernos(req, res, admin);
   if (acao === 'aviso')         return acaoAviso(req, res, admin);
+  if (String(acao).startsWith('conecta')) return conectaAdmin(req, res, admin, adminUser, acao);
 
   if (req.method !== 'POST') return res.status(405).end();
 

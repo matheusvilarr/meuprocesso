@@ -502,6 +502,7 @@ function setupTabs() {
       if (btn.dataset.tab === 'djen-cadernos') carregarDjenCadernos();
       if (btn.dataset.tab === 'execucoes')     carregarExecucoes();
       if (btn.dataset.tab === 'licencas')      carregarLicencas();
+      if (btn.dataset.tab === 'conecta')       carregarConectaAdmin();
       if (btn.dataset.tab === 'fontes')        renderFontes();
     });
   });

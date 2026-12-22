@@ -42,3 +42,6 @@ scripts/fila_stj/*.log
 
 # Planos e estudos internos (o repositório é PÚBLICO) — compartilhar por fora do git
 planejamento/
+
+# Rostos baixados do Pexels para fotografar a Conecta (refeitos por fotografar.py)
+scripts/fotos-site/_cache/

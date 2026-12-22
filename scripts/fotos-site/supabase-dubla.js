@@ -17,6 +17,7 @@
       ultimo_acesso: new Date().toISOString(), visao_processos: 'tabela',
       historico_djen: { DF48215: { concluido: iso(-30), ini: d(-395), fim: d(-30), pagina: 1 } },
       onboarding_email_enviado: true,
+      avatar_url: 'https://ctsjhsdblallguftycqs.supabase.co/storage/v1/object/public/avatars/demo/34381970.jpg',
     },
   };
 
@@ -112,17 +113,84 @@
 
   const clientes = [...new Set(processos.map(p => p.cliente))].map((nome, i) => ({ id: 'c' + i, user_id: UID, nome, created_at: iso(-60) }));
 
+  // Conecta Jurídico: colegas fictícios. Rostos do Pexels (licença livre), baixados e recortados
+  // por fotografar.py; a URL imita o bucket de avatares porque a tela só aceita foto de lá.
+  // OAB acima da numeração atual de cada seccional, para não coincidir com advogado de verdade.
+  const foto = id => `https://ctsjhsdblallguftycqs.supabase.co/storage/v1/object/public/avatars/demo/${id}.jpg`;
+  const CP = (n, o) => Object.assign({
+    user_id: `c0n3c7a0-0000-4000-8000-00000000000${n}`, status: 'aprovado', aparecer_busca: true, aceitando: true,
+    selos: { google: true }, atende: [], correspondente: [], especialidades: [], instancias: ['1ª instância', 'Tribunais'],
+    formacao: [], linkedin: null, instagram: null, aprovado_em: iso(-n), criado_em: iso(-30),
+  }, o);
+  const conectaPerfis = [
+    { ...CP(0, {}), user_id: UID, nome: 'Helena Marques Prado', oab: 'DF 48215', foto_url: foto(34381970), cidade: 'Brasília', uf: 'DF',
+      atende: ['DF', 'GO'], correspondente: ['Águas Lindas de Goiás', 'Luziânia'], areas: ['Cível', 'Família', 'Consumidor'],
+      especialidades: ['Contratos', 'Divórcio e partilha', 'Cobrança'], tipos: ['assumo', 'divido', 'audiencia'], inscrito_desde: 2014,
+      frase: 'Cível e Família no DF. Faço audiência em Brasília e no Entorno.',
+      sobre: 'Escritório próprio desde 2018, com foco em contratos, cobrança e família. Atendo colegas de outros estados que precisam de audiência ou diligência no DF.',
+      formacao: ['Especialização em Direito Processual Civil'], selos: { google: true, linkedin: true }, linkedin: 'https://www.linkedin.com/in/exemplo' },
+    CP(1, { nome: 'André Luiz Barbosa', oab: 'DF 96143', foto_url: foto(12311564), cidade: 'Brasília', uf: 'DF', areas: ['Trabalhista'],
+      especialidades: ['Reclamante', 'Cálculos trabalhistas'], tipos: ['assumo', 'audiencia', 'parecer'], inscrito_desde: 2016,
+      frase: 'Trabalhista do lado do empregado. Audiência no TRT-10 com aviso de 48h.', selos: { google: true, linkedin: true } }),
+    CP(2, { nome: 'Otávio Mendes Cardoso', oab: 'DF 97508', foto_url: foto(4975655), cidade: 'Brasília', uf: 'DF', areas: ['Previdenciário'],
+      especialidades: ['Aposentadoria especial', 'BPC/LOAS'], tipos: ['assumo', 'divido'], inscrito_desde: 1998, instancias: ['1ª instância', 'Tribunais', 'Tribunais superiores'],
+      frase: 'Previdenciário há 25 anos. Divido causas de aposentadoria especial.' }),
+    CP(3, { nome: 'Larissa Fonseca Queiroz', oab: 'DF 98720', foto_url: foto(18503547), cidade: 'Brasília', uf: 'DF', areas: ['Consumidor', 'Bancário'],
+      tipos: ['assumo', 'audiencia'], inscrito_desde: 2021, aceitando: false, frase: 'Consumidor e bancário. Juizado especial e revisão de contrato.' }),
+    CP(4, { nome: 'Rafael Teixeira Moura', oab: 'GO 98311', foto_url: foto(11357069), cidade: 'Goiânia', uf: 'GO', atende: ['GO', 'DF', 'TO'],
+      areas: ['Tributário', 'Empresarial'], especialidades: ['Execução fiscal', 'Recuperação de crédito'], tipos: ['divido', 'parecer'], inscrito_desde: 2012,
+      frase: 'Tributário para empresas do Centro-Oeste. Parecer em até 5 dias úteis.', selos: { google: true, linkedin: true } }),
+    CP(5, { nome: 'Camila Nakamura', oab: 'SP 712406', foto_url: foto(29995646), cidade: 'São Paulo', uf: 'SP', areas: ['Família'],
+      especialidades: ['Inventário', 'Planejamento sucessório'], tipos: ['assumo', 'divido', 'parecer'], inscrito_desde: 2015,
+      frase: 'Família e sucessões em São Paulo. Inventário judicial e extrajudicial.', selos: { google: true, linkedin: true } }),
+    CP(6, { nome: 'Thiago Ventura Ramos', oab: 'MG 389274', foto_url: foto(14391924), cidade: 'Belo Horizonte', uf: 'MG', areas: ['Criminal'],
+      especialidades: ['Júri', 'Execução penal'], tipos: ['assumo', 'audiencia'], inscrito_desde: 2017,
+      frase: 'Criminal em BH e região metropolitana. Plantão para flagrante.' }),
+    CP(7, { nome: 'Beatriz Albuquerque Lins', oab: 'PE 89516', foto_url: foto(20596938), cidade: 'Recife', uf: 'PE', atende: ['PE', 'PB'],
+      areas: ['Imobiliário', 'Cível'], especialidades: ['Usucapião', 'Locação'], tipos: ['assumo', 'audiencia'], inscrito_desde: 2019,
+      frase: 'Imobiliário no Recife: usucapião, locação e regularização.', selos: { google: true, linkedin: true } }),
+    CP(8, { nome: 'Paulo Henrique Sá', oab: 'BA 99207', foto_url: foto(38453562), cidade: 'Salvador', uf: 'BA', areas: ['Empresarial', 'Administrativo'],
+      especialidades: ['Licitações', 'Contratos'], tipos: ['divido', 'parecer'], inscrito_desde: 2009, instancias: ['1ª instância', 'Tribunais', 'Tribunais superiores'],
+      frase: 'Licitações e contratos públicos. Parecer e defesa em tribunal de contas.' }),
+    CP(9, { nome: 'Marcelo Antunes Reis', oab: 'PR 189633', foto_url: foto(7648248), cidade: 'Curitiba', uf: 'PR', areas: ['Trabalhista', 'Empresarial'],
+      especialidades: ['Defesa da empresa'], tipos: ['assumo', 'audiencia'], inscrito_desde: 2013,
+      frase: 'Trabalhista empresarial em Curitiba. Preposto e audiência no TRT-9.' }),
+  ];
+
+  // Conversas da Helena na Conecta: 1 proposta recebida, 1 conversa com mensagem nova, 1 aguardando e 1 recusada
+  const CID = n => `c0n3c7a0-0000-4000-8000-00000000000${n}`;
+  const conectaPropostas = [
+    { id: 'cp-1', de: CID(4), para: UID, area: 'Família', onde: 'Brasília–DF', tipo: 'audiencia', prazo: d(9), status: 'enviada', criado_em: iso(0, '08:12:00'),
+      texto: 'Audiência de conciliação em ação de alimentos na 2ª Vara de Família de Brasília. Preciso de alguém para acompanhar a cliente, que mora no DF.', visto_de: iso(0, '08:12:00') },
+    { id: 'cp-2', de: UID, para: CID(1), area: 'Trabalhista', onde: 'Brasília–DF, TRT10', tipo: 'assumo', status: 'aceita', criado_em: iso(-2, '10:03:00'),
+      texto: 'Cliente com reclamação de horas extras contra transportadora. Já tenho a procuração e os documentos. Procuro colega para assumir a causa.',
+      respondida_em: iso(-2, '11:40:00'), ultima_msg_em: iso(0, '09:41:00'), visto_de: iso(-1, '17:58:00'), visto_para: iso(0, '09:41:00') },
+    { id: 'cp-3', de: UID, para: CID(8), area: 'Administrativo', tipo: 'parecer', status: 'enviada', criado_em: iso(-1, '15:20:00'), visto_de: iso(-1, '15:20:00'),
+      texto: 'Cliente perdeu licitação por um detalhe de habilitação. Preciso de parecer sobre a chance de recurso administrativo.' },
+    { id: 'cp-4', de: CID(6), para: UID, area: 'Cível', tipo: 'divido', status: 'recusada', motivo_recusa: 'sem_agenda', criado_em: iso(-9), respondida_em: iso(-8),
+      texto: 'Ação de cobrança em Belo Horizonte com audiência em Brasília. Proponho dividir a causa.' },
+  ];
+  const conectaMensagens = [
+    { id: 1, proposta_id: 'cp-2', autor: CID(1), criado_em: iso(-2, '11:52:00'), texto: 'Oi, Helena. Pego sim. Qual o período das horas extras e se ele ainda trabalha lá?' },
+    { id: 2, proposta_id: 'cp-2', autor: UID, criado_em: iso(-2, '14:10:00'), texto: 'Saiu em agosto. Trabalhou de 2021 a 2026, jornada de 12h com intervalo de 30 min.' },
+    { id: 3, proposta_id: 'cp-2', autor: CID(1), criado_em: iso(-1, '09:05:00'), texto: 'Ótimo, dá para pedir as horas e o intervalo. Me manda os cartões de ponto compartilhando o processo?' },
+    { id: 4, proposta_id: 'cp-2', autor: UID, criado_em: iso(-1, '17:58:00'), texto: 'Mando hoje à tarde. Combinamos os honorários por telefone?' },
+    { id: 5, proposta_id: 'cp-2', autor: CID(1), criado_em: iso(0, '09:41:00'), texto: 'Combinado. Te ligo amanhã às 10h.' },
+  ];
+
   const tabelas = {
     processos, eventos, tarefas, honorarios, clientes,
     assinaturas: [{ escritorio_id: UID, plano: 'anual', status: 'ativo', data_expiracao: iso(240) }],
     admins: [], colaboradores: [], processo_compartilhamentos: [], quadro_compartilhamentos: [], quadros: [],
     documentos: [], tarefa_comentarios: [], solicitacoes_licenca: [], convites: [], fila_consulta_stj: [],
+    conecta_config: [{ id: true, lancado_em: iso(-12) }], conecta_perfis: conectaPerfis,
+    conecta_propostas: conectaPropostas, conecta_mensagens: conectaMensagens, conecta_bloqueios: [], conecta_denuncias: [],
   };
   window.__dubla = { tabelas, hoje: d(0) };
 
   function consulta(tabela) {
     let linhas = [...(tabelas[tabela] || [])];
-    let head = false, single = false, maybe = false, escrita = false;
+    let head = false, single = false, maybe = false, escrita = false, novo = null;
     const q = {
       select(_c, o) { if (o?.head) head = true; return q; },
       eq(c, v)  { if (!escrita) linhas = linhas.filter(r => r[c] === undefined || r[c] === v || String(r[c]) === String(v)); return q; },
@@ -139,10 +207,15 @@
       limit(n) { linhas = linhas.slice(0, n); return q; },
       range(a, b) { linhas = linhas.slice(a, b + 1); return q; },
       single() { single = true; return q; }, maybeSingle() { maybe = true; return q; },
-      insert() { escrita = true; linhas = []; return q; }, update() { escrita = true; return q; },
+      insert(r) {
+        escrita = true; linhas = [];
+        if (r && !Array.isArray(r)) { novo = { id: Date.now(), criado_em: new Date().toISOString(), ...r }; tabelas[tabela]?.push(novo); }
+        return q;
+      },
+      update() { escrita = true; return q; },
       upsert() { escrita = true; linhas = []; return q; }, delete() { escrita = true; return q; },
       then(ok, err) {
-        const r = escrita ? { data: null, error: null }
+        const r = escrita ? { data: (single || maybe) ? novo : null, error: null }
           : head ? { data: null, error: null, count: linhas.length }
           : single || maybe ? { data: linhas[0] ?? null, error: null }
           : { data: linhas, error: null, count: linhas.length };
