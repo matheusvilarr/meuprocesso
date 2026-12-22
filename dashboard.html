@@ -1,4 +1,4 @@
-﻿<!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="pt-BR">
 <head>
 <!-- Google tag (gtag.js) -->
@@ -24,9 +24,10 @@
 <link rel="apple-touch-icon" href="img/images/logo.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@300;400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@2.44.0/tabler-icons.min.css">
 <link rel="stylesheet" href="css/dashboard.css">
+<link rel="stylesheet" href="css/conecta.css">
 <script>
   // Painel escondido até o auth-guard decidir (sessão + assinatura). Sem isso
   // conta bloqueada via o dashboard por um instante antes de ser redirecionada.
@@ -87,6 +88,11 @@
       <i class="ti ti-users"></i>
       <span class="nav-label">Parceiros</span>
       <span class="nav-badge" id="badge-parceiros" style="display:none;background:#7c3aed">0</span>
+    </div>
+
+    <div class="nav-item" id="nav-item-conecta" style="display:none" onclick="showPage('conecta')">
+      <i class="ti ti-users-group"></i>
+      <span class="nav-label">Conecta Jurídico</span>
     </div>
 
     <div class="nav-item" onclick="showPage('arquivados')">
@@ -1416,6 +1422,8 @@
   </div>
 
   <!-- ── HONORÁRIOS ── -->
+  <div id="page-conecta" class="page"><div class="cj-root" id="cj-root"></div></div>
+
   <div id="page-honorarios" class="page">
     <div class="page-header">
       <div>
@@ -2763,5 +2771,6 @@
 <script src="js/auth-guard.js"></script>
 <script src="js/honorarios-calc.js"></script>
 <script src="js/dashboard.js"></script>
+<script src="js/conecta.js"></script>
 </body>
 </html>

@@ -45,12 +45,13 @@ Repositório: `github.com/matheusvilarr/meuprocesso`
 ├── precos.html, calculadora-prazo-processual.html, privacidade.html, termos.html
 ├── blog/                   # Artigos de SEO
 ├── demo/                   # Páginas estáticas de demonstração
-├── css/                    # dashboard, admin, home, login, blog, style
+├── css/                    # dashboard, admin, home, login, blog, style, conecta
 ├── js/
 │   ├── dashboard.js        # TODA a lógica do app (~10.700 linhas)
 │   ├── auth-guard.js       # Sessão, assinatura, OAB obrigatória, detecção de colaborador
 │   ├── registro-erros.js   # Erros não tratados do dashboard → error_log (origem 'navegador')
 │   ├── honorarios-calc.js  # Conta dos honorários (globalThis.HonCalc) — tela E cron de e-mail
+│   ├── conecta.js          # Conecta Jurídico (rede de advogados) — ver seção própria
 │   ├── supabase-client.js  # Inicializa Supabase (_supabase global, PKCE)
 │   ├── login.js, registro.js, admin.js, home.js
 │   └── main.js             # Legado — nenhuma página carrega
@@ -187,6 +188,7 @@ antiga em aberto — parcial e adiantado de vários meses são o mesmo gesto.
 | `notif_log` | `notif_log` | Evita e-mail repetido no mesmo dia |
 | `error_log` | `error_log`, `erros_navegador` | Erros dos crons (service role) e da tela do advogado (origem `navegador`, só pela RPC `registrar_erro_navegador`, com limite); só admins leem |
 | `avisos_sistema` | `aviso_sistema` | Faixa no topo do dashboard escrita pelo admin (painel → "Aviso aos advogados"); 1 ativo por vez |
+| `conecta_perfis`, `conecta_config` | `conecta_juridico` | Conecta Jurídico: perfil do advogado na rede e data de lançamento |
 
 Notas, comentários de processo e de cliente são editados por funções SQL atômicas
 (`anexar_`/`remover_nota_processo`, `..._comentario_processo`, `..._comentario_cliente`) —
@@ -451,6 +453,23 @@ do escritório. Motivo: a API do DJEN limita/bloqueia por IP e região, e a Verc
   em `notif_log`, tipo `alerta:<chave>`). Problema novo detectado num cron → chamar `alertarAdmins`.
 - Faixa na tela do advogado: o aviso escrito pelo admin (`avisos_sistema`) tem prioridade. A automática
   do CNJ só aparece quando **nenhuma** consulta deu certo há 2+ dias, sem números internos, com "Entendi".
+
+## Conecta Jurídico (`js/conecta.js`, `css/conecta.css`, página `#page-conecta`)
+
+Rede de advogados dentro do sistema: perfil curto + vitrine dos colegas, para parceria entre advogados.
+Feita por etapas; a etapa 1 (perfil e vitrine) está no código. Regras (Matheus, 21/12/2026):
+- **Escondida até o lançamento:** o item do menu só aparece para admins enquanto `conecta_config.lancado_em`
+  estiver vazio. Lançar = preencher essa data.
+- Quem já tinha conta no lançamento entra **pré-aprovado** (publica e já aparece); conta criada depois passa
+  pela aprovação da equipe. Decisão em `conecta_publicar_perfil()`, no banco.
+- Qualquer advogado logado **vê** os perfis aprovados; para publicar o seu (e, nas próximas etapas, propor
+  parceria e conversar) precisa do cadastro completo — a mesma regra de `_pendenciasCadastro`, repetida na função
+  SQL (mudar nas duas).
+- Nome, OAB e selos (Google/LinkedIn = login com essa conta) vêm do cadastro; o advogado só grava as colunas do
+  GRANT da migration. Salvar é inserir-ou-atualizar, não upsert (o UPDATE não pode tocar `user_id`).
+- Foto = a mesma do perfil do sistema (`uploadFotoPerfil`). Cobrança: nenhuma por enquanto; nunca no acordo
+  entre advogados (Lei 8.906/94, art. 34, III) — se um dia cobrar, é na assinatura.
+- Planejamento, protótipo e próximas etapas: pasta `planejamento/` (fora do git, o repositório é público).
 
 ## Área do direito (`processos.area`)
 

@@ -188,6 +188,7 @@ function _registrarAnalytics(user, assinatura, gravandoAcesso) {
       const navAdmin = document.getElementById('nav-item-admin');
       if (navAdmin) navAdmin.style.display = 'flex';
     }
+    if (typeof conectaIniciar === 'function') conectaIniciar();
 
     // Badge de trial/vencimento próximo — só aparece quando é trial ou
     // está perto de vencer, pra não poluir a sidebar quando está tudo bem.

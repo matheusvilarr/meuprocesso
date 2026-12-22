@@ -31,3 +31,14 @@ scripts/worker-pje/gravacao-*.txt
 # Painel dos workers — histórico e saída das rodadas (têm números de processo de clientes)
 scripts/painel-workers/*.log
 scripts/painel-workers/ultima-*.txt
+
+# Worker da fila STJ — log (tem números de processo de clientes)
+scripts/fila_stj/*.log
+
+# Pacotes compactados (podem levar um .env com as chaves) — o repositório é PÚBLICO
+*.rar
+*.zip
+*.7z
+
+# Planos e estudos internos (o repositório é PÚBLICO) — compartilhar por fora do git
+planejamento/

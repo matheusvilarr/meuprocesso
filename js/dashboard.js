@@ -37,6 +37,7 @@ const pages = {
   'arquivados': 'Arquivados & Encerrados',
   'ajuda': 'Ajuda',
   'tjdft': 'TJDFT',
+  'conecta': 'Conecta Jurídico',
 };
 
 function toggleSidebar() {
@@ -94,6 +95,7 @@ function showPage(id) {
   }
   window._filtroSemanaNavegando = false;
   if (id === 'tarefas')       { carregarQuadros(); carregarTarefas(); const b = document.getElementById('badge-tarefas'); if(b){b.style.display='none';} }
+  if (id === 'conecta') conectaAbrir();
   if (id === 'arquivados') {
     carregarArquivados();
     const ba = document.getElementById('badge-arquivados'); if (ba) ba.style.display = 'none';
