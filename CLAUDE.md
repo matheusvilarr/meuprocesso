@@ -189,7 +189,7 @@ antiga em aberto — parcial e adiantado de vários meses são o mesmo gesto.
 | `error_log` | `error_log`, `erros_navegador` | Erros dos crons (service role) e da tela do advogado (origem `navegador`, só pela RPC `registrar_erro_navegador`, com limite); só admins leem |
 | `avisos_sistema` | `aviso_sistema` | Faixa no topo do dashboard escrita pelo admin (painel → "Aviso aos advogados"); 1 ativo por vez |
 | `conecta_perfis`, `conecta_config` | `conecta_juridico`, `conecta_perfil_automatico` | Conecta Jurídico: perfil do advogado na rede (criado sozinho no cadastro) e data de lançamento |
-| `conecta_propostas`, `conecta_mensagens`, `conecta_bloqueios`, `conecta_denuncias` | `conecta_conversas` | Conecta: proposta de parceria (aceita = conversa), chat, bloqueio e denúncia |
+| `conecta_propostas`, `conecta_mensagens`, `conecta_bloqueios`, `conecta_denuncias` | `conecta_conversas`, `conecta_chat` | Conecta: conversa (linha de `conecta_propostas` com status `aceita` — nome histórico), mensagens, bloqueio e denúncia |
 
 Notas, comentários de processo e de cliente são editados por funções SQL atômicas
 (`anexar_`/`remover_nota_processo`, `..._comentario_processo`, `..._comentario_cliente`) —
@@ -461,7 +461,7 @@ do escritório. Motivo: a API do DJEN limita/bloqueia por IP e região, e a Verc
 ## Conecta Jurídico (`js/conecta.js`, `css/conecta.css`, página `#page-conecta`)
 
 Rede de advogados dentro do sistema: perfil curto + vitrine dos colegas, para parceria entre advogados.
-No código: perfil, vitrine, proposta de parceria, conversa (chat), bloquear/denunciar e a aba "Conecta Jurídico"
+No código: perfil, vitrine, conversa (chat), bloquear/denunciar e a aba "Conecta Jurídico"
 do painel admin (`js/admin-conecta.js` → `api/admin.js?acao=conecta...` → `lib/conecta.js`). Regras (Matheus, 21/12/2026):
 - **Escondida até o lançamento:** o item do menu só aparece para admins enquanto `conecta_config.lancado_em`
   estiver vazio. Lançar = preencher essa data.
@@ -471,20 +471,21 @@ do painel admin (`js/admin-conecta.js` → `api/admin.js?acao=conecta...` → `l
   Situação: `rascunho` = cadastro incompleto · `em_analise` = esperando a equipe validar · `aprovado` = validado.
   Trocar de OAB depois de validado volta para `em_analise`. Acabou o pré-aprovado.
 - Vitrine: quem tem OAB, nome e e-mail confirmado (`na_vitrine`, calculada pelo banco), menos suspenso; quem não foi
-  validado aparece com o selo "Em validação" e sem botão de proposta. Antes do lançamento só os admins veem os perfis
+  validado aparece com o selo "Em validação" e sem botão de conversar. Antes do lançamento só os admins veem os perfis
   (regra na policy). Foto só depois que o advogado salva o perfil. Cadastro completo = `_pendenciasCadastro` =
   `conecta_sincronizar` (SQL) = `faltaNoCadastro` (lib/conecta.js) — mudar nas três.
 - Nome, OAB e selos (Google/LinkedIn = login com essa conta) vêm do cadastro; o advogado só grava as colunas do
   GRANT da migration. Salvar é inserir-ou-atualizar, não upsert (o UPDATE não pode tocar `user_id`).
-- **Proposta e conversa** (`migration_conecta_conversas.sql`): proposta aceita vira conversa. Toda escrita passa por
-  função do banco (`conecta_propor`, `_responder`, `_cancelar`, `_marcar_visto`) ou por RLS (mensagem, bloqueio,
-  denúncia): só perfil **aprovado** propõe/aceita/escreve; 10 propostas/dia; 30 dias depois de recusa; 1 conversa
-  aberta por dupla; proposta vence em 7 dias (calculado, sem cron — `CJ_VENCE_DIAS` na tela). Bloqueio vale nos dois
-  sentidos e o bloqueado não fica sabendo. Teste das regras (perfil automático, validação, proposta, conversa): `supabase/teste_conecta_conversas.sql` (não grava nada; contas falsas com OAB "ZZ", uma por conta, porque o banco recusa OAB repetida).
+- **Conversa (chat)** (`migration_conecta_chat.sql`, 22/12/2026 — substituiu a proposta com aceite): o validado abre a
+  conversa no perfil do colega validado já com a 1ª mensagem (`conecta_conversar`); 1 conversa por dupla; **sem limite
+  por dia** (decisão do Matheus); "Aceitando parcerias" desligado = não recebe conversa nova. No banco a conversa é uma
+  linha de `conecta_propostas` com status `aceita` (área/tipo/texto só nas antigas); `conecta_propor/_responder/_cancelar`
+  ficam no banco sem permissão. Mensagem, bloqueio e denúncia por RLS; só perfil **aprovado** escreve. Bloqueio vale nos
+  dois sentidos e o bloqueado não fica sabendo. Teste das regras (perfil automático, validação, conversa): `supabase/teste_conecta_conversas.sql` (não grava nada; contas falsas com OAB "ZZ", uma por conta, porque o banco recusa OAB repetida).
 - Tempo real: Supabase Realtime em `conecta_mensagens`/`conecta_propostas`; se o canal cair, a tela confere a cada 30 s.
-- E-mail: proposta recebida e aceita saem na hora (`api/email-transacional` `tipo: 'conecta-aviso'`, só quem fez a
-  ação pede, até 10 min depois); mensagem não lida há 2h sai pelo cron de e-mail (`conectaLembretes`, 1 por conversa
-  por dia, horários só entre 7h e 22h); fila de aprovação/denúncia avisa os admins (`alertarAdmins`, 1 por dia).
+- E-mail: conversa nova sai na hora, com a 1ª mensagem (`api/email-transacional` `tipo: 'conecta-aviso'`, evento
+  `conversa`, só quem abriu pede, até 10 min depois); mensagem não lida há 2h sai pelo cron de e-mail (`conectaLembretes`,
+  1 por conversa por dia, horários só entre 7h e 22h, pula a conversa recém-aberta já avisada); fila de aprovação/denúncia avisa os admins (`alertarAdmins`, 1 por dia).
 - **Lançar** = botão no painel admin (grava `lancado_em`); o e-mail de lançamento sai pelo painel, 40 por clique,
   respeitando a cota da Resend, 1 por advogado (`notif_log` tipo `conecta-lancamento`).
 - Foto = a mesma do perfil do sistema (`uploadFotoPerfil`). Cobrança: nenhuma por enquanto; nunca no acordo

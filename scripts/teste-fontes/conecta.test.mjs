@@ -4,14 +4,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { montarEmailAviso, montarEmailConecta, faltaNoCadastro, avisarConecta } from '../../lib/conecta.js';
 
-test('e-mail de proposta escapa nome e texto do colega', () => {
-  const { assunto, html } = montarEmailAviso('proposta', {
-    para: 'Helena Prado', de: '<img src=x onerror=alert(1)>',
-    proposta: { area: 'Cível', tipo: 'assumo', onde: 'Brasília', texto: 'Oi <script>alert(1)</script>' },
+test('e-mail de conversa nova escapa nome e mensagem do colega', () => {
+  const { assunto, html } = montarEmailAviso('conversa', {
+    para: 'Helena Prado', de: '<img src=x onerror=alert(1)>', mensagem: 'Oi <script>alert(1)</script>',
   });
   assert.ok(!html.includes('<script>') && !html.includes('<img src=x'));
   assert.ok(html.includes('&lt;script&gt;') && html.includes('Olá, Helena.'));
-  assert.ok(html.includes('Assumir a causa') && assunto.includes('Cível'));
+  assert.ok(assunto.includes('quer conversar') && html.includes('?abrir=conecta-conversas'));
 });
 
 test('cadastro completo: OAB sempre; telefone só para conta criada desde 23/11/2026', () => {
@@ -23,7 +22,7 @@ test('cadastro completo: OAB sempre; telefone só para conta criada desde 23/11/
 });
 
 test('aviso por e-mail recusa pedido malformado antes de consultar o banco', async () => {
-  assert.deepEqual(await avisarConecta(null, { id: 'x' }, { evento: 'proposta', id: '1; drop' }), { erro: 'pedido inválido.' });
+  assert.deepEqual(await avisarConecta(null, { id: 'x' }, { evento: 'conversa', id: '1; drop' }), { erro: 'pedido inválido.' });
   assert.deepEqual(await avisarConecta(null, { id: 'x' }, { evento: 'outro', id: '00000000-0000-4000-8000-000000000000' }), { erro: 'pedido inválido.' });
 });
 

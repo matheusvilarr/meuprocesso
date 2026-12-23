@@ -62,7 +62,7 @@ function renderConectaAdmin() {
     return `<div class="saude-alerta alerta-atencao" style="display:block;margin:0 0 12px;">
       <div><b>${esc(nome[x.quem] || 'Alguém')}</b> denunciou <b>${esc(nome[x.denunciado] || 'um advogado')}</b> · ${CJA_MOTIVOS[x.motivo] || esc(x.motivo)} · ${cjaData(x.criado_em)}</div>
       ${x.texto ? `<div style="margin-top:6px;white-space:pre-wrap;">"${esc(x.texto)}"</div>` : ''}
-      ${conv?.proposta ? `<div style="margin-top:10px;font-size:12px;color:#374151;"><b>Proposta</b> (${esc(conv.proposta.area)}): <span style="white-space:pre-wrap;">${esc(conv.proposta.texto)}</span></div>` : ''}
+      ${conv?.proposta?.texto ? `<div style="margin-top:10px;font-size:12px;color:#374151;"><b>Proposta</b> (${esc(conv.proposta.area)}): <span style="white-space:pre-wrap;">${esc(conv.proposta.texto)}</span></div>` : ''}
       ${msgs ? `<div style="margin-top:8px;max-height:220px;overflow:auto;background:#fff;border-radius:8px;padding:8px 12px;font-size:13px;">${msgs}</div>` : ''}
       <div style="margin-top:10px;display:flex;gap:8px;">
         <button class="adm-btn-small" onclick="cjaDenuncia('${esc(x.id)}', 'arquivar')">Arquivar (sem problema)</button>
@@ -75,8 +75,7 @@ function renderConectaAdmin() {
       <div class="sync-stat sync-stat-blue"><span class="sync-stat-val">${validados}</span><span class="sync-stat-lbl">Perfis validados</span></div>
       <div class="sync-stat ${fila.length ? 'sync-stat-orange' : ''}"><span class="sync-stat-val">${fila.length}</span><span class="sync-stat-lbl">Aguardando validação</span></div>
       <div class="sync-stat ${abertas.length ? 'sync-stat-orange' : ''}"><span class="sync-stat-val">${abertas.length}</span><span class="sync-stat-lbl">Denúncias abertas</span></div>
-      <div class="sync-stat"><span class="sync-stat-val">${n.propostas ?? 0}</span><span class="sync-stat-lbl">Propostas</span></div>
-      <div class="sync-stat"><span class="sync-stat-val">${n.aceitas ?? 0}</span><span class="sync-stat-lbl">Aceitas</span></div>
+      <div class="sync-stat"><span class="sync-stat-val">${n.conversas ?? 0}</span><span class="sync-stat-lbl">Conversas</span></div>
       <div class="sync-stat"><span class="sync-stat-val">${n.mensagens ?? 0}</span><span class="sync-stat-lbl">Mensagens</span></div>
     </div>
     <div style="margin-top:24px;font-size:14px;line-height:1.6;">
@@ -98,7 +97,7 @@ async function cjaPerfil(userId, op) {
     motivo = prompt(`O que ${p?.nome || 'o advogado'} precisa ajustar? Ele recebe este texto por e-mail.`, 'A foto precisa mostrar o seu rosto, de frente.');
     if (!motivo) return;
   }
-  if (op === 'suspender' && !confirm(`Suspender ${p?.nome || 'este advogado'}? Ele some da vitrine e não consegue mais propor nem escrever. Dá para reativar depois.`)) return;
+  if (op === 'suspender' && !confirm(`Suspender ${p?.nome || 'este advogado'}? Ele some da vitrine e não consegue mais conversar. Dá para reativar depois.`)) return;
   const r = await chamarAdmin('conecta-perfil', { userId, op, motivo });
   if (r.erro) return alert(r.erro);
   if (r.email && r.email !== 'enviado') alert(`Feito. E-mail ao advogado: ${r.email}`);
@@ -106,7 +105,7 @@ async function cjaPerfil(userId, op) {
 }
 
 async function cjaDenuncia(id, op) {
-  if (op === 'suspender' && !confirm('Suspender o advogado denunciado? Ele some da vitrine e não consegue mais propor nem escrever.')) return;
+  if (op === 'suspender' && !confirm('Suspender o advogado denunciado? Ele some da vitrine e não consegue mais conversar.')) return;
   const r = await chamarAdmin('conecta-denuncia', { id, op });
   if (r.erro) return alert(r.erro);
   carregarConectaAdmin();

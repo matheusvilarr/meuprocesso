@@ -1,6 +1,6 @@
 -- ============================================================
--- TESTE da Conecta Jurídico (perfil automático, validação, proposta, conversa, bloqueio) — NÃO GRAVA NADA.
--- Rode no SQL Editor depois de migration_conecta_perfil_automatico.sql.
+-- TESTE da Conecta Jurídico (perfil automático, validação, conversa, bloqueio) — NÃO GRAVA NADA.
+-- Rode no SQL Editor depois de migration_conecta_chat.sql.
 --
 -- Cria contas de mentira DENTRO de um bloco que sempre termina em erro, então
 -- o banco desfaz tudo: nenhuma conta, perfil ou mensagem fica gravada.
@@ -17,7 +17,6 @@ DECLARE
   todos uuid[];
   u uuid;
   v_id uuid;
-  v_id2 uuid;
   d uuid := gen_random_uuid();  -- conta nova com cadastro completo (perfil automático)
   e uuid := gen_random_uuid();  -- conta sem OAB
   f uuid := gen_random_uuid();  -- conta nova sem telefone
@@ -42,88 +41,85 @@ BEGIN
       frase = 'Frase de teste da Conecta', aceitando = true, aparecer_busca = true, aprovado_em = now();
   END LOOP;
 
-  -- 1. A propõe para B
+  -- 1. A abre conversa com B já com a 1ª mensagem
   PERFORM set_config('request.jwt.claims', json_build_object('sub', a, 'role', 'authenticated')::text, true);
   PERFORM set_config('role', 'authenticated', true);
-  v_id := public.conecta_propor(b, 'Cível', 'Brasília', 'assumo', NULL, 'Causa de cobrança, preciso de alguém para assumir.');
+  v_id := public.conecta_conversar(b, 'Olá, preciso de alguém para assumir uma causa de cobrança.');
+  SELECT count(*) INTO n FROM public.conecta_mensagens WHERE proposta_id = v_id;
+  IF n <> 1 THEN RAISE EXCEPTION 'FALHOU 1: a 1ª mensagem devia estar na conversa (%)', n; END IF;
 
-  -- 2. antes do aceite, ninguém escreve
-  falhou := false;
-  BEGIN INSERT INTO public.conecta_mensagens (proposta_id, autor, texto) VALUES (v_id, a, 'oi');
-  EXCEPTION WHEN OTHERS THEN falhou := true; END;
-  IF NOT falhou THEN RAISE EXCEPTION 'FALHOU 2: escreveu antes do aceite'; END IF;
-
-  -- 3. A não muda a proposta direto (só pelas funções)
-  falhou := false;
-  BEGIN UPDATE public.conecta_propostas SET status = 'aceita' WHERE id = v_id;
-  EXCEPTION WHEN OTHERS THEN falhou := true; END;
-  IF NOT falhou THEN RAISE EXCEPTION 'FALHOU 3: quem propôs mudou o status sozinho'; END IF;
-
-  -- 4. A não aceita a própria proposta
-  falhou := false;
-  BEGIN PERFORM public.conecta_responder(v_id, true);
-  EXCEPTION WHEN OTHERS THEN falhou := true; END;
-  IF NOT falhou THEN RAISE EXCEPTION 'FALHOU 4: quem propôs aceitou a própria proposta'; END IF;
-
-  -- 5. B aceita; os dois escrevem
+  -- 2. pedir de novo (de qualquer lado) volta a mesma conversa: uma por dupla
+  IF public.conecta_conversar(b, 'Mandei os detalhes por aqui mesmo.') <> v_id THEN RAISE EXCEPTION 'FALHOU 2a: abriu 2ª conversa com o mesmo colega'; END IF;
   PERFORM set_config('request.jwt.claims', json_build_object('sub', b, 'role', 'authenticated')::text, true);
-  IF public.conecta_responder(v_id, true) <> 'aceita' THEN RAISE EXCEPTION 'FALHOU 5: aceite'; END IF;
-  INSERT INTO public.conecta_mensagens (proposta_id, autor, texto) VALUES (v_id, b, 'Olá, consigo sim. <script>alert(1)</script>');
-  PERFORM set_config('request.jwt.claims', json_build_object('sub', a, 'role', 'authenticated')::text, true);
-  INSERT INTO public.conecta_mensagens (proposta_id, autor, texto) VALUES (v_id, a, 'Ótimo, te mando os detalhes.');
+  IF public.conecta_conversar(a, 'Oi, vi sua mensagem.') <> v_id THEN RAISE EXCEPTION 'FALHOU 2b: o outro lado abriu conversa duplicada'; END IF;
 
-  -- 6. A não escreve em nome de B
+  -- 3. B responde direto, sem aceite
+  INSERT INTO public.conecta_mensagens (proposta_id, autor, texto) VALUES (v_id, b, 'Consigo sim. <script>alert(1)</script>');
+
+  -- 4. ninguém muda a conversa direto, e a proposta antiga saiu
+  falhou := false;
+  BEGIN UPDATE public.conecta_propostas SET status = 'recusada' WHERE id = v_id;
+  EXCEPTION WHEN OTHERS THEN falhou := true; END;
+  IF NOT falhou THEN RAISE EXCEPTION 'FALHOU 4a: mudou a conversa direto'; END IF;
+  falhou := false;
+  BEGIN PERFORM public.conecta_propor(t[1], 'Cível', NULL, 'parecer', NULL, 'Proposta antiga não deve mais funcionar.');
+  EXCEPTION WHEN OTHERS THEN falhou := true; END;
+  IF NOT falhou THEN RAISE EXCEPTION 'FALHOU 4b: a proposta antiga ainda funciona'; END IF;
+
+  -- 5. A não escreve em nome de B
+  PERFORM set_config('request.jwt.claims', json_build_object('sub', a, 'role', 'authenticated')::text, true);
   falhou := false;
   BEGIN INSERT INTO public.conecta_mensagens (proposta_id, autor, texto) VALUES (v_id, b, 'falsificada');
   EXCEPTION WHEN OTHERS THEN falhou := true; END;
-  IF NOT falhou THEN RAISE EXCEPTION 'FALHOU 6: escreveu em nome do outro'; END IF;
+  IF NOT falhou THEN RAISE EXCEPTION 'FALHOU 5: escreveu em nome do outro'; END IF;
 
-  -- 7. C não vê a proposta nem as mensagens, e não escreve na conversa
+  -- 6. C não vê a conversa nem as mensagens, e não escreve nela
   PERFORM set_config('request.jwt.claims', json_build_object('sub', c, 'role', 'authenticated')::text, true);
   SELECT count(*) INTO n FROM public.conecta_propostas WHERE id = v_id;
-  IF n <> 0 THEN RAISE EXCEPTION 'FALHOU 7a: intruso viu a proposta'; END IF;
+  IF n <> 0 THEN RAISE EXCEPTION 'FALHOU 6a: intruso viu a conversa'; END IF;
   SELECT count(*) INTO n FROM public.conecta_mensagens WHERE proposta_id = v_id;
-  IF n <> 0 THEN RAISE EXCEPTION 'FALHOU 7b: intruso leu a conversa'; END IF;
+  IF n <> 0 THEN RAISE EXCEPTION 'FALHOU 6b: intruso leu a conversa'; END IF;
   falhou := false;
   BEGIN INSERT INTO public.conecta_mensagens (proposta_id, autor, texto) VALUES (v_id, c, 'intruso');
   EXCEPTION WHEN OTHERS THEN falhou := true; END;
-  IF NOT falhou THEN RAISE EXCEPTION 'FALHOU 7c: intruso escreveu na conversa'; END IF;
+  IF NOT falhou THEN RAISE EXCEPTION 'FALHOU 6c: intruso escreveu na conversa'; END IF;
 
-  -- 8. B vê as 2 mensagens, e o texto fica como texto (a tela escapa)
+  -- 7. B vê as 4 mensagens (o texto fica como texto; a tela escapa)
   PERFORM set_config('request.jwt.claims', json_build_object('sub', b, 'role', 'authenticated')::text, true);
   SELECT count(*) INTO n FROM public.conecta_mensagens WHERE proposta_id = v_id;
-  IF n <> 2 THEN RAISE EXCEPTION 'FALHOU 8: B devia ver 2 mensagens e viu %', n; END IF;
+  IF n <> 4 THEN RAISE EXCEPTION 'FALHOU 7: B devia ver 4 mensagens e viu %', n; END IF;
 
-  -- 9. B bloqueia A: ninguém mais escreve nessa conversa
+  -- 8. B bloqueia A: ninguém mais escreve, nem reabre a conversa
   INSERT INTO public.conecta_bloqueios (quem, bloqueado) VALUES (b, a);
   PERFORM set_config('request.jwt.claims', json_build_object('sub', a, 'role', 'authenticated')::text, true);
   falhou := false;
   BEGIN INSERT INTO public.conecta_mensagens (proposta_id, autor, texto) VALUES (v_id, a, 'depois do bloqueio');
   EXCEPTION WHEN OTHERS THEN falhou := true; END;
-  IF NOT falhou THEN RAISE EXCEPTION 'FALHOU 9: escreveu depois de bloqueado'; END IF;
+  IF NOT falhou THEN RAISE EXCEPTION 'FALHOU 8a: escreveu depois de bloqueado'; END IF;
+  falhou := false;
+  BEGIN PERFORM public.conecta_conversar(b, 'tentando pelo outro caminho');
+  EXCEPTION WHEN OTHERS THEN falhou := true; END;
+  IF NOT falhou THEN RAISE EXCEPTION 'FALHOU 8b: reabriu a conversa depois de bloqueado'; END IF;
   SELECT count(*) INTO n FROM public.conecta_bloqueios;
-  IF n <> 0 THEN RAISE EXCEPTION 'FALHOU 9b: o bloqueado viu quem o bloqueou'; END IF;
+  IF n <> 0 THEN RAISE EXCEPTION 'FALHOU 8c: o bloqueado viu quem o bloqueou'; END IF;
 
-  -- 10. recusa: nova proposta à mesma pessoa só depois de 30 dias
-  v_id2 := public.conecta_propor(t[1], 'Cível', NULL, 'parecer', NULL, 'Preciso de um parecer sobre um contrato de locação.');
-  PERFORM set_config('request.jwt.claims', json_build_object('sub', t[1], 'role', 'authenticated')::text, true);
-  PERFORM public.conecta_responder(v_id2, false, 'sem_agenda');
-  PERFORM set_config('request.jwt.claims', json_build_object('sub', a, 'role', 'authenticated')::text, true);
+  -- 9. quem desligou "Aceitando parcerias" não recebe conversa nova
+  PERFORM set_config('role', 'none', true);
+  UPDATE public.conecta_perfis SET aceitando = false WHERE user_id = t[1];
+  PERFORM set_config('role', 'authenticated', true);
   falhou := false;
-  BEGIN PERFORM public.conecta_propor(t[1], 'Cível', NULL, 'parecer', NULL, 'Tentando de novo logo depois da recusa.');
+  BEGIN PERFORM public.conecta_conversar(t[1], 'Olá, você pega um parecer?');
   EXCEPTION WHEN OTHERS THEN falhou := true; END;
-  IF NOT falhou THEN RAISE EXCEPTION 'FALHOU 10: propôs de novo logo depois da recusa'; END IF;
+  IF NOT falhou THEN RAISE EXCEPTION 'FALHOU 9: abriu conversa com quem não está aceitando'; END IF;
 
-  -- 11. limite de 10 propostas por dia (A já mandou 2)
-  FOR i IN 2..9 LOOP
-    PERFORM public.conecta_propor(t[i], 'Cível', NULL, 'audiencia', NULL, 'Audiência de instrução, preciso de correspondente.');
+  -- 10. sem limite por dia: A abre conversa com 9 colegas seguidos
+  FOR i IN 2..10 LOOP
+    PERFORM public.conecta_conversar(t[i], 'Olá, preciso de correspondente para uma audiência.');
   END LOOP;
-  falhou := false;
-  BEGIN PERFORM public.conecta_propor(t[10], 'Cível', NULL, 'audiencia', NULL, 'Esta é a 11ª proposta do dia e deve parar.');
-  EXCEPTION WHEN OTHERS THEN falhou := true; END;
-  IF NOT falhou THEN RAISE EXCEPTION 'FALHOU 11: passou do limite de 10 por dia'; END IF;
+  SELECT count(*) INTO n FROM public.conecta_propostas WHERE de = a;
+  IF n <> 10 THEN RAISE EXCEPTION 'FALHOU 10: devia ter 10 conversas e tem %', n; END IF;
 
-  -- 12. ninguém se autoaprova nem tira a suspensão sozinho
+  -- 11. ninguém se valida nem tira a suspensão sozinho
   PERFORM set_config('role', 'none', true);
   UPDATE public.conecta_perfis SET status = 'suspenso' WHERE user_id = c;
   PERFORM set_config('request.jwt.claims', json_build_object('sub', c, 'role', 'authenticated')::text, true);
@@ -131,11 +127,13 @@ BEGIN
   falhou := false;
   BEGIN UPDATE public.conecta_perfis SET status = 'aprovado' WHERE user_id = c;
   EXCEPTION WHEN OTHERS THEN falhou := true; END;
-  IF NOT falhou THEN RAISE EXCEPTION 'FALHOU 12a: suspenso se reaprovou'; END IF;
+  IF NOT falhou THEN RAISE EXCEPTION 'FALHOU 11a: suspenso se reaprovou'; END IF;
+
+  -- 12. suspenso não abre conversa
   falhou := false;
-  BEGIN PERFORM public.conecta_propor(t[11], 'Cível', NULL, 'assumo', NULL, 'Suspenso tentando mandar proposta.');
+  BEGIN PERFORM public.conecta_conversar(t[11], 'Suspenso tentando conversar.');
   EXCEPTION WHEN OTHERS THEN falhou := true; END;
-  IF NOT falhou THEN RAISE EXCEPTION 'FALHOU 12b: suspenso mandou proposta'; END IF;
+  IF NOT falhou THEN RAISE EXCEPTION 'FALHOU 12: suspenso abriu conversa'; END IF;
 
   -- 13. conta nova com cadastro completo ganha o perfil sozinha: na vitrine, esperando a equipe, sem foto
   PERFORM set_config('role', 'none', true);
@@ -174,12 +172,12 @@ BEGIN
   SELECT count(*) INTO n FROM public.conecta_perfis WHERE user_id = c;
   IF n <> 0 THEN RAISE EXCEPTION 'FALHOU 16c: viu perfil suspenso'; END IF;
 
-  -- 17. quem não foi validado não propõe, e não se põe na vitrine nem se valida
+  -- 17. quem não foi validado não conversa, e não se põe na vitrine nem se valida
   PERFORM set_config('request.jwt.claims', json_build_object('sub', d, 'role', 'authenticated')::text, true);
   falhou := false;
-  BEGIN PERFORM public.conecta_propor(b, 'Cível', NULL, 'assumo', NULL, 'Ainda não validado tentando propor.');
+  BEGIN PERFORM public.conecta_conversar(b, 'Ainda não validado tentando conversar.');
   EXCEPTION WHEN OTHERS THEN falhou := true; END;
-  IF NOT falhou THEN RAISE EXCEPTION 'FALHOU 17a: não validado mandou proposta'; END IF;
+  IF NOT falhou THEN RAISE EXCEPTION 'FALHOU 17a: não validado abriu conversa'; END IF;
   falhou := false;
   BEGIN UPDATE public.conecta_perfis SET na_vitrine = false WHERE user_id = d;
   EXCEPTION WHEN OTHERS THEN falhou := true; END;
