@@ -207,6 +207,9 @@ window._escritorioId    // uuid — sempre o ID do titular (owner)
 window._colaboradorInfo // { escritorio_id, cargo, nivel_acesso } | null
 ```
 - `auth-guard.js` detecta colaborador no login e define essas variáveis
+- Colaborador **só entra pelo convite** (`aceitar_convite_fn`): pela API ninguém insere nem apaga em `colaboradores`;
+  o titular só lê e remove (`migration_seguranca_v3.sql`). Uma linha `ativo` muda o `_escritorioId` da pessoa e soma
+  as OABs dela às do titular no DJEN — nunca abrir INSERT nessa tabela.
 - INSERTs usam `window._escritorioId` como `user_id` (não `window._user.id`)
 - RLS deixa o colaborador acessar os dados porque usa EXISTS no SELECT
 
