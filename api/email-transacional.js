@@ -129,7 +129,7 @@ function templateCadastro(nome) {
       <!-- Body -->
       <tr><td style="background:#ffffff;padding:40px 40px 32px;border-radius:0 0 16px 16px">
 
-        <p style="font-size:18px;font-weight:700;color:#111827;margin:0 0 16px">Olá, ${nome}! 👋</p>
+        <p style="font-size:18px;font-weight:700;color:#111827;margin:0 0 16px">Olá, ${esc(nome)}! 👋</p>
 
         <p style="font-size:15px;color:#374151;line-height:1.7;margin:0 0 20px">
           Recebemos seu cadastro no <strong>Meu Processo</strong> com sucesso.
@@ -228,7 +228,7 @@ function templatePedidoCliente(nome, p) {
       <div style="font-size:13px;color:rgba(255,255,255,.6);margin-top:4px">Gestão jurídica inteligente</div>
     </td></tr>
     <tr><td style="background:#fff;padding:40px 40px 32px;border-radius:0 0 16px 16px">
-      <p style="font-size:18px;font-weight:700;color:#111827;margin:0 0 16px">Olá, ${nome}!</p>
+      <p style="font-size:18px;font-weight:700;color:#111827;margin:0 0 16px">Olá, ${esc(nome)}!</p>
       <p style="font-size:15px;color:#374151;line-height:1.7;margin:0 0 20px">
         Recebemos seu pedido do plano <strong>${esc(p.nome)}</strong>, de R$ ${esc(p.valor)} por ${esc(p.periodo)}.
       </p>

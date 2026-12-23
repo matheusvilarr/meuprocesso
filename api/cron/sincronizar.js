@@ -1174,6 +1174,8 @@ async function enviarEmailDescoberta(email, nome, oab, totalProcessos, exato, it
     .slice(0, 4);
 
   const fmt = iso => iso ? new Date(iso + 'T12:00:00').toLocaleDateString('pt-BR') : '';
+  // Dados do DJEN e nome do perfil vão escapados: um "<" no nome da parte quebrava o e-mail.
+  const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const linhaItem = (it) => {
     const parteAtiva = (it.destinatarios || []).find(d => ['A', 'AT', 'ATIVO'].includes((d.polo || '').toUpperCase()));
     const cliente = parteAtiva?.nome ? corrigirMojibake(parteAtiva.nome) : null;
@@ -1182,8 +1184,8 @@ async function enviarEmailDescoberta(email, nome, oab, totalProcessos, exato, it
     const idPartes = [classe, trib].filter(Boolean).join(' · ');
     return `
       <div style="padding:12px 0;border-bottom:1px solid #e5e7eb">
-        <div style="font-size:13px;font-weight:700;color:#1a2b4a;font-family:monospace">${it.numeroprocessocommascara}</div>
-        ${cliente || idPartes ? `<div style="font-size:12px;color:#374151;margin-top:2px">${cliente ? `<b>${cliente}</b>` : ''}${cliente && idPartes ? ' · ' : ''}${idPartes}</div>` : ''}
+        <div style="font-size:13px;font-weight:700;color:#1a2b4a;font-family:monospace">${esc(it.numeroprocessocommascara)}</div>
+        ${cliente || idPartes ? `<div style="font-size:12px;color:#374151;margin-top:2px">${cliente ? `<b>${esc(cliente)}</b>` : ''}${cliente && idPartes ? ' · ' : ''}${esc(idPartes)}</div>` : ''}
         ${it.data_disponibilizacao ? `<div style="font-size:11px;color:#9ca3af;margin-top:2px">Publicado em ${fmt(it.data_disponibilizacao)}</div>` : ''}
       </div>`;
   };
@@ -1201,7 +1203,7 @@ async function enviarEmailDescoberta(email, nome, oab, totalProcessos, exato, it
   ${cabecalho(`${prefixo}${totalProcessos} processo(s) encontrado(s)`)}
   <div style="padding:16px 24px">
     <div style="font-size:13px;color:#374151;line-height:1.5;margin-bottom:14px">
-      ${nome}, localizamos publicações no DJEN com a sua OAB (${oab.uf} ${oab.num}) em
+      ${esc(nome)}, localizamos publicações no DJEN com a sua OAB (${oab.uf} ${oab.num}) em
       ${totalProcessos === 1 && exato ? 'um processo que ainda não está' : `${prefixo}${totalProcessos} processos que ainda não estão`}
       cadastrados no seu painel. Veja ${preview.length > 1 ? 'alguns dos mais recentes' : 'o mais recente'}:
     </div>

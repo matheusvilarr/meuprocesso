@@ -41,7 +41,13 @@
     if (localStorage.getItem('mp_interno')) window['ga-disable-G-S036MFTGEC'] = true;
   } catch (e) {}
   window.mpTrack = function (nome, params) { try { gtag('event', nome, params || {}); } catch (e) {} };
-  gtag('config', 'G-S036MFTGEC');
+  // Query fica fora do Google: leva e-mail (?email=), token de convite, código de login. Só campanha passa.
+  gtag('config', 'G-S036MFTGEC', (function () {
+    function limpo(u) { try { u = new URL(u); var q = new URLSearchParams(); u.searchParams.forEach(function (v, k) { if (/^(utm_[a-z_]+|gclid)$/i.test(k)) q.append(k, v); }); q = q.toString(); return u.origin + u.pathname + (q ? '?' + q : ''); } catch (e) { return location.origin + location.pathname; } }
+    var o = { page_location: limpo(location.href) };
+    if (document.referrer.indexOf(location.origin + '/') === 0) o.page_referrer = limpo(document.referrer);
+    return o;
+  })());
   (function () { var s = document.createElement('script'); s.src = '/js/analytics.js'; s.defer = true; document.head.appendChild(s); })();
 </script>
 <title>Meu Processo | Gestão jurídica e monitoramento de processos</title>

@@ -593,6 +593,8 @@ async function acaoToggleStatus(req, res, admin, adminUser) {
   return res.json({ ok: true });
 }
 
+const escHtml = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
 async function enviarEmailStatusConta(email, nome, tipo, userId, adminClient) {
   const RESEND_KEY = process.env.RESEND_API_KEY;
   if (!RESEND_KEY) return;
@@ -639,7 +641,7 @@ async function enviarEmailStatusConta(email, nome, tipo, userId, adminClient) {
         <div style="text-align:center;margin-bottom:28px">
           <div style="font-size:48px">${icone}</div>
           <p style="font-size:20px;font-weight:700;color:#111827;margin:12px 0 8px">${titulo}</p>
-          <p style="font-size:15px;color:#6b7280;margin:0">Olá, ${primeiroNome}.</p>
+          <p style="font-size:15px;color:#6b7280;margin:0">Olá, ${escHtml(primeiroNome)}.</p>
         </div>
         <p style="font-size:15px;color:#374151;line-height:1.7;margin:0 0 28px;text-align:center">${corpo}</p>
         ${tipo !== 'desbloqueado' && totalProcessos > 0 ? `<div style="background:#eff6ff;border:1.5px solid #bfdbfe;border-radius:10px;padding:14px 20px;text-align:center;margin:0 0 24px;font-size:14px;color:#1e40af;font-weight:600">Não deixe de acompanhar os seus ${totalProcessos} ${totalProcessos === 1 ? 'processo' : 'processos'} — ative agora e continue de onde parou.</div>` : ''}
@@ -1532,7 +1534,7 @@ function emailAprovado(nome) {
         <div style="text-align:center;margin-bottom:28px">
           <div style="font-size:48px">🎉</div>
           <p style="font-size:20px;font-weight:700;color:#111827;margin:12px 0 8px">Seu acesso foi liberado!</p>
-          <p style="font-size:15px;color:#6b7280;margin:0">Bem-vindo(a) ao Meu Processo, ${nome}.</p>
+          <p style="font-size:15px;color:#6b7280;margin:0">Bem-vindo(a) ao Meu Processo, ${escHtml(nome)}.</p>
         </div>
         <p style="font-size:15px;color:#374151;line-height:1.7;margin:0 0 28px;text-align:center">
           Agora você tem acesso completo à plataforma — monitore seus processos, acompanhe prazos e receba alertas automáticos de movimentações.

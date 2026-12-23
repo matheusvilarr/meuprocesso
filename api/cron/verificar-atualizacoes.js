@@ -837,7 +837,7 @@ async function enviarDigestMorning(para, nome, agenda, atualizacoes, novosProces
     const icon = tipoIcon[item.tipo] || '•';
     return `<div style="display:flex;gap:12px;padding:6px 0;border-bottom:1px solid #f3f4f6">
       <span style="font-size:11px;color:#9ca3af;white-space:nowrap;min-width:64px">${dataFmt}</span>
-      <span style="font-size:13px;color:#111827">${icon} ${item.descricao}${badge}</span>
+      <span style="font-size:13px;color:#111827">${icon} ${escHtml(item.descricao)}${badge}</span>
     </div>`;
   }).join('')}
 </div>` : '';
@@ -845,7 +845,7 @@ async function enviarDigestMorning(para, nome, agenda, atualizacoes, novosProces
   const html = `<!DOCTYPE html><html lang="pt-BR"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head>
 <body style="margin:0;padding:0;background:#f3f4f6;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif">
 <div style="max-width:560px;margin:32px auto;background:#fff;border-radius:12px;overflow:hidden;box-shadow:0 1px 3px rgba(0,0,0,.1)">
-  ${cabecalho('Bom dia, ' + nome.split(' ')[0] + ' · ' + diaSemana)}
+  ${cabecalho('Bom dia, ' + escHtml(nome.split(' ')[0]) + ' · ' + diaSemana)}
   ${blocoNovosProcessos}
   ${blocoAtualizacoes}
   ${blocoAgenda}
@@ -885,7 +885,7 @@ async function enviarAlertaAfternoon(para, nome, atualizacoes, prazos, novosProc
   <div style="font-size:11px;font-weight:700;color:#374151;text-transform:uppercase;letter-spacing:.06em;margin-bottom:10px">⏰ Prazo amanhã</div>
   ${prazos.map(p => `
   <div style="background:#fffbeb;border-left:4px solid #d97706;border-radius:6px;padding:12px 14px;margin-bottom:8px">
-    <div style="font-size:14px;font-weight:700;color:#92400e">${p.descricao}</div>
+    <div style="font-size:14px;font-weight:700;color:#92400e">${escHtml(p.descricao)}</div>
     <div style="font-size:11px;color:#9ca3af;margin-top:4px">${formatarData(p.data_prazo)}</div>
   </div>`).join('')}
 </div>` : '';
@@ -893,7 +893,7 @@ async function enviarAlertaAfternoon(para, nome, atualizacoes, prazos, novosProc
   const html = `<!DOCTYPE html><html lang="pt-BR"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head>
 <body style="margin:0;padding:0;background:#f3f4f6;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif">
 <div style="max-width:560px;margin:32px auto;background:#fff;border-radius:12px;overflow:hidden;box-shadow:0 1px 3px rgba(0,0,0,.1)">
-  ${cabecalho('Atualização · ' + nome.split(' ')[0])}
+  ${cabecalho('Atualização · ' + escHtml(nome.split(' ')[0]))}
   ${blocoNovosProcessos}
   ${blocoAtualizacoes}
   ${blocoPrazos}
@@ -912,7 +912,7 @@ async function enviarAlertaEvening(para, nome, prazos, hoje) {
   const blocos = prazos.map(p => {
     const ehHoje = p.data_prazo === hoje;
     return `<div style="background:#fef2f2;border-left:4px solid #dc2626;border-radius:6px;padding:14px 16px;margin-bottom:10px">
-      <div style="font-size:13px;font-weight:700;color:#991b1b">${ehHoje ? '🔴 HOJE' : '🟠 AMANHÃ'} — ${p.descricao}</div>
+      <div style="font-size:13px;font-weight:700;color:#991b1b">${ehHoje ? '🔴 HOJE' : '🟠 AMANHÃ'} — ${escHtml(p.descricao)}</div>
       <div style="font-size:11px;color:#9ca3af;margin-top:4px">${formatarData(p.data_prazo)}</div>
     </div>`;
   }).join('');
@@ -922,7 +922,7 @@ async function enviarAlertaEvening(para, nome, prazos, hoje) {
 <div style="max-width:560px;margin:32px auto;background:#fff;border-radius:12px;overflow:hidden;box-shadow:0 1px 3px rgba(0,0,0,.1)">
   <div style="background:#dc2626;padding:24px 28px"><div style="font-size:18px;font-weight:700;color:#fff">Meu Processo</div><div style="font-size:12px;color:rgba(255,255,255,.7);margin-top:2px">Alerta de prazo urgente</div></div>
   <div style="padding:24px 28px">
-    <div style="font-size:15px;color:#111827;margin-bottom:16px"><strong>${nome}</strong>, você tem ${prazos.length > 1 ? 'prazos urgentes' : 'um prazo urgente'} vencendo em breve.</div>
+    <div style="font-size:15px;color:#111827;margin-bottom:16px"><strong>${escHtml(nome)}</strong>, você tem ${prazos.length > 1 ? 'prazos urgentes' : 'um prazo urgente'} vencendo em breve.</div>
     ${blocos}
   </div>
   ${btnDashboard('#dc2626')}
@@ -942,8 +942,8 @@ async function enviarAlertaPrazoFatal(para, nome, tarefas, hoje) {
     const dias   = Math.round((new Date(t.prazo + 'T12:00:00') - new Date(hoje + 'T12:00:00')) / 86400000);
     const status = dias < 0 ? `🔴 VENCIDA HÁ ${Math.abs(dias)}D` : dias === 0 ? '🔴 VENCE HOJE' : `🟠 VENCE EM ${dias}D`;
     return `<div style="background:#fef2f2;border-left:4px solid #be123c;border-radius:6px;padding:14px 16px;margin-bottom:10px">
-      <div style="font-size:13px;font-weight:700;color:#9f1239">${status} — ${t.titulo}</div>
-      <div style="font-size:11px;color:#9ca3af;margin-top:4px">${formatarData(t.prazo)}${t.processo ? ' · ' + t.processo : ''}</div>
+      <div style="font-size:13px;font-weight:700;color:#9f1239">${status} — ${escHtml(t.titulo)}</div>
+      <div style="font-size:11px;color:#9ca3af;margin-top:4px">${formatarData(t.prazo)}${t.processo ? ' · ' + escHtml(t.processo) : ''}</div>
     </div>`;
   }).join('');
 
@@ -952,7 +952,7 @@ async function enviarAlertaPrazoFatal(para, nome, tarefas, hoje) {
 <div style="max-width:560px;margin:32px auto;background:#fff;border-radius:12px;overflow:hidden;box-shadow:0 1px 3px rgba(0,0,0,.1)">
   <div style="background:#be123c;padding:24px 28px"><div style="font-size:18px;font-weight:700;color:#fff">Meu Processo</div><div style="font-size:12px;color:rgba(255,255,255,.7);margin-top:2px">Prazo fatal</div></div>
   <div style="padding:24px 28px">
-    <div style="font-size:15px;color:#111827;margin-bottom:16px"><strong>${nome}</strong>, você tem ${tarefas.length > 1 ? 'tarefas com prazo fatal' : 'uma tarefa com prazo fatal'}.</div>
+    <div style="font-size:15px;color:#111827;margin-bottom:16px"><strong>${escHtml(nome)}</strong>, você tem ${tarefas.length > 1 ? 'tarefas com prazo fatal' : 'uma tarefa com prazo fatal'}.</div>
     ${blocos}
   </div>
   ${btnDashboard('#be123c')}
@@ -979,8 +979,8 @@ async function enviarAlertaHonorarioVencido(para, nome, lista, hoje) {
     const varias = h.cobrancas > 1 ? ` · ${h.cobrancas} cobranças` : '';
     return `<div style="background:#fef2f2;border-left:4px solid #be123c;border-radius:6px;padding:14px 16px;margin-bottom:10px">
       <div style="font-size:13px;font-weight:700;color:#9f1239">R$ ${_fmtMoedaBR(h.valor)} em atraso — há ${dias} dia${dias > 1 ? 's' : ''}${varias}</div>
-      <div style="font-size:12px;color:#111827;margin-top:4px">${truncar(h.descricao, 70)}${h.rotulo ? ` <span style="color:#6b7280">(${h.rotulo})</span>` : ''}</div>
-      <div style="font-size:11px;color:#9ca3af;margin-top:2px">${formatarData(h.vencimento)}${h.cliente ? ' · ' + h.cliente : ''}</div>
+      <div style="font-size:12px;color:#111827;margin-top:4px">${escHtml(truncar(h.descricao, 70))}${h.rotulo ? ` <span style="color:#6b7280">(${escHtml(h.rotulo)})</span>` : ''}</div>
+      <div style="font-size:11px;color:#9ca3af;margin-top:2px">${formatarData(h.vencimento)}${h.cliente ? ' · ' + escHtml(h.cliente) : ''}</div>
     </div>`;
   }).join('');
 
@@ -989,7 +989,7 @@ async function enviarAlertaHonorarioVencido(para, nome, lista, hoje) {
 <div style="max-width:560px;margin:32px auto;background:#fff;border-radius:12px;overflow:hidden;box-shadow:0 1px 3px rgba(0,0,0,.1)">
   <div style="background:#be123c;padding:24px 28px"><div style="font-size:18px;font-weight:700;color:#fff">Meu Processo</div><div style="font-size:12px;color:rgba(255,255,255,.7);margin-top:2px">Honorário vencido</div></div>
   <div style="padding:24px 28px">
-    <div style="font-size:15px;color:#111827;margin-bottom:16px"><strong>${nome}</strong>, você tem ${lista.length > 1 ? `${lista.length} honorários vencidos, somando R$ ${_fmtMoedaBR(total)}` : 'um honorário vencido'}. Quando receber, registre o pagamento no sistema (vale pagamento parcial ou adiantado) — o aviso para sozinho.</div>
+    <div style="font-size:15px;color:#111827;margin-bottom:16px"><strong>${escHtml(nome)}</strong>, você tem ${lista.length > 1 ? `${lista.length} honorários vencidos, somando R$ ${_fmtMoedaBR(total)}` : 'um honorário vencido'}. Quando receber, registre o pagamento no sistema (vale pagamento parcial ou adiantado) — o aviso para sozinho.</div>
     ${blocos}
   </div>
   ${btnDashboard('#be123c')}
@@ -1018,7 +1018,7 @@ function cardProcesso(item, isNovo = false) {
 
   const restoHtml = resto.length
     ? `<div style="margin-top:8px">${resto.map(m =>
-        `<div style="font-size:11px;color:#6b7280;padding:3px 0;border-top:1px solid #f1f5f9">+ ${m.nome}${m.data ? ' · ' + formatarDataCurta(m.data.slice(0, 10) + 'T12:00:00') : ''}</div>`
+        `<div style="font-size:11px;color:#6b7280;padding:3px 0;border-top:1px solid #f1f5f9">+ ${escHtml(m.nome)}${m.data ? ' · ' + formatarDataCurta(m.data.slice(0, 10) + 'T12:00:00') : ''}</div>`
       ).join('')}</div>`
     : '';
 
@@ -1026,22 +1026,30 @@ function cardProcesso(item, isNovo = false) {
 <div style="border:1px solid #e2e8f0;border-radius:10px;margin-bottom:12px;overflow:hidden">
   <table width="100%" cellpadding="0" cellspacing="0" style="background:#1a2e6b;border-collapse:collapse">
     <tr>
-      <td style="padding:9px 14px;color:#93c5fd;font-size:11px;font-weight:700;letter-spacing:.4px">${item.tribunal || ''}</td>
-      <td style="padding:9px 14px;text-align:right;color:#7ea8d4;font-size:10px;font-family:monospace;white-space:nowrap">${item.numero || ''}</td>
+      <td style="padding:9px 14px;color:#93c5fd;font-size:11px;font-weight:700;letter-spacing:.4px">${escHtml(item.tribunal)}</td>
+      <td style="padding:9px 14px;text-align:right;color:#7ea8d4;font-size:10px;font-family:monospace;white-space:nowrap">${escHtml(item.numero)}</td>
     </tr>
   </table>
   <div style="padding:12px 14px">
-    <div style="font-size:14px;font-weight:700;color:#111827;line-height:1.3;margin-bottom:${item.cliente ? '3px' : '10px'}">${item.nome || item.numero}</div>
-    ${item.cliente ? `<div style="font-size:11px;color:#6b7280;margin-bottom:10px">👤 ${item.cliente}</div>` : ''}
+    <div style="font-size:14px;font-weight:700;color:#111827;line-height:1.3;margin-bottom:${item.cliente ? '3px' : '10px'}">${escHtml(item.nome || item.numero)}</div>
+    ${item.cliente ? `<div style="font-size:11px;color:#6b7280;margin-bottom:10px">👤 ${escHtml(item.cliente)}</div>` : ''}
     ${principal ? `
     <div style="background:${accentBg};border-left:3px solid ${accentColor};border-radius:0 6px 6px 0;padding:9px 12px">
-      <div style="font-size:13px;font-weight:600;color:${accentText};line-height:1.4">${principal.nome}</div>
+      <div style="font-size:13px;font-weight:600;color:${accentText};line-height:1.4">${escHtml(principal.nome)}</div>
       <div style="font-size:11px;color:#6b7280;margin-top:2px">${formatarData(principal.data)}</div>
       ${dataJudNote}
     </div>
     ${restoHtml}` : ''}
   </div>
 </div>`;
+}
+
+// Todo dado que entra no HTML do e-mail (nome do processo, cliente, tarefa, andamento do
+// tribunal) passa por aqui: sem isso, um "<" numa decisão sumia com o resto do texto e um
+// parceiro com acesso total conseguia pôr link no e-mail do dono. O ASSUNTO é texto puro —
+// não escapar (apareceria "&amp;").
+function escHtml(s) {
+  return String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }
 
 function truncar(str, max) {
