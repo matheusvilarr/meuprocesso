@@ -121,6 +121,7 @@
     user_id: `c0n3c7a0-0000-4000-8000-00000000000${n}`, status: 'aprovado', na_vitrine: true, aparecer_busca: true, aceitando: true,
     selos: { google: true }, atende: [], correspondente: [], especialidades: [], instancias: ['1ª instância', 'Tribunais'],
     formacao: [], linkedin: null, instagram: null, aprovado_em: iso(-n), criado_em: iso(-30),
+    usuario: null, contato_whatsapp: null, contato_email: null, recebe_mensagens: false,
   }, o);
   const conectaPerfis = [
     { ...CP(0, {}), user_id: UID, nome: 'Helena Marques Prado', oab: 'DF 48215', foto_url: foto(34381970), cidade: 'Brasília', uf: 'DF',
@@ -137,7 +138,7 @@
       frase: 'Previdenciário há 25 anos. Divido causas de aposentadoria especial.' }),
     CP(3, { nome: 'Larissa Fonseca Queiroz', oab: 'DF 98720', foto_url: foto(18503547), cidade: 'Brasília', uf: 'DF', areas: ['Consumidor', 'Bancário'],
       tipos: ['assumo', 'audiencia'], inscrito_desde: 2021, aceitando: false, frase: 'Consumidor e bancário. Juizado especial e revisão de contrato.' }),
-    CP(4, { nome: 'Rafael Teixeira Moura', oab: 'GO 98311', foto_url: foto(11357069), cidade: 'Goiânia', uf: 'GO', atende: ['GO', 'DF', 'TO'],
+    CP(4, { usuario: 'rafaelmoura', nome: 'Rafael Teixeira Moura', oab: 'GO 98311', foto_url: foto(11357069), cidade: 'Goiânia', uf: 'GO', atende: ['GO', 'DF', 'TO'],
       areas: ['Tributário', 'Empresarial'], especialidades: ['Execução fiscal', 'Recuperação de crédito'], tipos: ['divido', 'parecer'], inscrito_desde: 2012,
       frase: 'Tributário para empresas do Centro-Oeste. Parecer em até 5 dias úteis.', selos: { google: true, linkedin: true } }),
     CP(5, { nome: 'Camila Nakamura', oab: 'SP 712406', foto_url: foto(29995646), cidade: 'São Paulo', uf: 'SP', areas: ['Família'],

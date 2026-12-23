@@ -21,14 +21,18 @@ const CJ_MAX_ANUNCIOS = 5; // o mesmo limite de conecta_anunciar
 const CJ_MOTIVOS_DENUNCIA = { spam: 'Propaganda ou spam', ofensa: 'Ofensa ou desrespeito', golpe: 'Golpe ou pedido de dinheiro', captacao: 'Captação indevida de clientela', outro: 'Outro motivo' };
 // Colunas que o advogado escreve (as mesmas do GRANT da migration)
 const CJ_CAMPOS = ['foto_url', 'cidade', 'uf', 'atende', 'correspondente', 'areas', 'especialidades', 'tipos',
-  'instancias', 'formacao', 'inscrito_desde', 'frase', 'sobre', 'linkedin', 'instagram', 'aceitando', 'aparecer_busca'];
+  'instancias', 'formacao', 'inscrito_desde', 'frase', 'sobre', 'linkedin', 'instagram', 'aceitando', 'aparecer_busca',
+  'usuario', 'contato_whatsapp', 'contato_email', 'recebe_mensagens'];
+// Página pública: meuprocesso.app.br/adv/<usuario> (lib/conecta-pagina.js). O mesmo CHECK da migration_conecta_pagina.
+const CJ_RE_USUARIO = /^[a-z0-9](?:[a-z0-9.]{1,28})[a-z0-9]$/;
+const CJ_LINK_PAGINA = 'meuprocesso.app.br/adv/';
 // Mesmo filtro do CHECK de foto_url no banco
 const CJ_FOTO_OK = /^https:\/\/(ctsjhsdblallguftycqs\.supabase\.co\/storage\/v1\/object\/public\/avatars\/|lh3\.googleusercontent\.com\/)/;
 
 const CJ = { iniciado: false, lancado: false, carregado: false, aba: 'colegas', meu: null, form: null, colegas: [],
   filtros: { area: '', uf: '', tipo: '', nome: '' }, salvando: false, erro: '',
   propostas: [], perfis: {}, bloqueados: new Set(), conversa: null, msgs: {}, canal: null, enviando: false, semConversas: false,
-  anuncios: [], meusAnuncios: [], interessados: {}, anFiltros: { area: '', uf: '', tipo: '' }, semMural: false };
+  anuncios: [], meusAnuncios: [], interessados: {}, anFiltros: { area: '', uf: '', tipo: '' }, semMural: false, abrirUsuario: null };
 
 const cjNorm = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
 const cjMeta = () => window._user?.user_metadata || {};
@@ -56,11 +60,13 @@ async function conectaIniciar() {
   nav.style.display = 'flex';
   cjCarregarConversas();
   cjTempoReal();
-  // Botões dos e-mails (lib/conecta.js): ?abrir=conecta (perfil), conecta-conversas, conecta-colegas
+  // Botões dos e-mails (lib/conecta.js): ?abrir=conecta (perfil), conecta-conversas, conecta-colegas;
+  // da página pública do advogado: conecta-adv&u=<usuario> (abre o perfil dele)
   const abrir = typeof _paramsEntrada !== 'undefined' ? _paramsEntrada.get('abrir') || '' : '';
-  if (/^conecta(-conversas|-colegas)?$/.test(abrir) && !window._acessoRestrito) {
+  if (/^conecta(-conversas|-colegas|-adv)?$/.test(abrir) && !window._acessoRestrito) {
     _paramsEntrada.delete('abrir');
-    CJ.aba = abrir === 'conecta' ? 'perfil' : abrir.slice(8);
+    if (abrir === 'conecta-adv') CJ.abrirUsuario = String(_paramsEntrada.get('u') || '').toLowerCase().slice(0, 30);
+    CJ.aba = abrir === 'conecta' ? 'perfil' : abrir === 'conecta-adv' ? 'colegas' : abrir.slice(8);
     showPage('conecta');
   }
 }
@@ -88,6 +94,20 @@ async function conectaAbrir() {
   if (!CJ.form || !CJ.carregado) CJ.form = cjFormDe(CJ.meu);
   CJ.carregado = true;
   cjRender();
+  if (CJ.abrirUsuario) cjAbrirPorUsuario(CJ.abrirUsuario);
+}
+
+// Veio da página pública de um colega: abre o perfil dele para conversar
+async function cjAbrirPorUsuario(u) {
+  CJ.abrirUsuario = null;
+  if (u === CJ.meu?.usuario) return cjAba('perfil');
+  let p = CJ.colegas.find(x => x.usuario === u);
+  if (!p && CJ_RE_USUARIO.test(u)) {
+    const { data } = await _supabase.from('conecta_perfis').select('*').eq('usuario', u).maybeSingle();
+    if (data) { p = data; CJ.perfis[p.user_id] = p; }
+  }
+  if (!p) return showToast('Não encontramos esse advogado na Conecta.');
+  cjAbrirPerfil(p.user_id);
 }
 
 function cjFormDe(p) {
@@ -213,7 +233,7 @@ function cjCartao(p, estatico) {
 }
 
 function cjAbrirPerfil(id) {
-  const p = CJ.colegas.find(x => x.user_id === id);
+  const p = CJ.colegas.find(x => x.user_id === id) || CJ.perfis[id];
   if (!p) return;
   const linha = (k, v) => v ? `<div class="k">${k}</div><div>${v}</div>` : '';
   const chips = l => (l || []).map(x => `<span class="cj-chip">${_esc(x)}</span>`).join('');
@@ -241,6 +261,7 @@ function cjAbrirPerfil(id) {
         ${linha('Formação', (p.formacao || []).map(_esc).join('<br>'))}
         ${linha('Sobre', _esc(p.sobre))}
         ${linha('Redes', [li, insta].filter(Boolean).join(' · '))}
+        ${linha('Página', p.usuario && p.status === 'aprovado' ? `<a href="/adv/${_esc(p.usuario)}" target="_blank" rel="noopener">${CJ_LINK_PAGINA}${_esc(p.usuario)}</a>` : '')}
       </div>
     </div>
     <div class="cj-modal-f">${cjAcaoPerfil(p)}</div>`);
@@ -275,6 +296,7 @@ function cjTelaPerfil() {
   const sw = (k, titulo, sub) => `<label class="cj-switch"><input type="checkbox" ${f[k] ? 'checked' : ''} onchange="cjCampo('${k}', this.checked)"><span>${titulo}<small>${sub}</small></span></label>`;
   const verif = (k, ok) => `<div class="cj-meta" style="margin-bottom:8px"><i class="ti ${CJ_REDES[k][0]}"></i>${CJ_REDES[k][1]}: ${ok ? '<b style="color:var(--cj-ok);font-weight:500">confirmado</b>' : 'entre no Meu Processo com essa conta para ganhar o selo'}</div>`;
   return `
+  ${cjFaixaLink()}
   <div class="cj-editor">
     <div class="cj-pilha">
       <div class="cj-box"><h3><i class="ti ti-id"></i>Do seu cadastro</h3>
@@ -329,6 +351,8 @@ function cjTelaPerfil() {
           <div><label class="cj-lbl" for="cj-instagram">Instagram <small>opcional</small></label><input class="cj-in" id="cj-instagram" maxlength="31" placeholder="@seu.perfil" value="${_esc(f.instagram ? '@' + f.instagram.replace(/^@/, '') : '')}" oninput="cjCampo('instagram', this.value)"></div>
         </div></div>
 
+      ${'recebe_mensagens' in (CJ.meu || {}) ? cjBoxPagina() : ''}
+
       <div class="cj-box"><h3><i class="ti ti-lock"></i>Privacidade</h3>
         ${sw('aparecer_busca', 'Aparecer na busca dos colegas', 'Desligado: ninguém te acha na Conecta')}
         ${sw('aceitando', 'Aceitando parcerias agora', 'Desligado: colegas novos não conseguem puxar conversa com você; quem já conversa continua')}</div>
@@ -340,6 +364,53 @@ function cjTelaPerfil() {
     </div>
     <div class="cj-previa"><div class="rot">Como os colegas veem você</div><div id="cj-previa">${cjCartao(eu, true)}</div></div>
   </div>`;
+}
+
+// Página pública: o advogado escolhe o usuário (sem ele, não há página) e os contatos que aparecem.
+function cjBoxPagina() {
+  const f = CJ.form, meta = cjMeta(), salvo = CJ.meu?.usuario;
+  const palavras = cjNorm(meta.full_name || meta.nome || '').replace(/[^a-z\s]/g, '').split(/\s+/).filter(Boolean);
+  const sugestao = palavras.length > 1 ? palavras[0] + palavras.at(-1) : palavras[0] || '';
+  const tel = String(meta.telefone || '').replace(/\D/g, '');
+  const usar = (k, v, t) => `<button type="button" class="cj-link" onclick="cjCampo('${k}', '${_jsArg(v)}', true)">${t}</button>`;
+  const situacao = !salvo ? ''
+    : CJ.meu.status !== 'aprovado' ? '<div class="cj-meta" style="margin-top:8px"><i class="ti ti-clock"></i>Sua página entra no ar quando a equipe validar seu perfil.</div>'
+    : `<div class="cj-meta" style="margin-top:8px"><i class="ti ti-world"></i>No ar: <a href="/adv/${_esc(salvo)}" target="_blank" rel="noopener">${CJ_LINK_PAGINA}${_esc(salvo)}</a>
+        <button type="button" class="cj-link" onclick="cjCopiarLink()">Copiar link</button></div>`;
+  return `<div class="cj-box" id="cj-box-pagina"><h3><i class="ti ti-world"></i>Sua página pública</h3>
+    <div class="sub">Um link para divulgar no Instagram, no WhatsApp e na assinatura do e-mail: clientes falam com você e colegas te acham na Conecta. Sem nome de usuário, a página não existe.</div>
+    <div class="cj-campo"><label class="cj-lbl" for="cj-usuario">Nome de usuário <small>letras minúsculas, números e ponto</small></label>
+      <div class="cj-url"><span>${CJ_LINK_PAGINA}</span><input class="cj-in" id="cj-usuario" maxlength="30" autocomplete="off" spellcheck="false" placeholder="${_esc(sugestao)}" value="${_esc(f.usuario || '')}" oninput="cjCampo('usuario', this.value)"></div>
+      ${!f.usuario && CJ_RE_USUARIO.test(sugestao) ? `<div style="margin-top:8px">${usar('usuario', sugestao, `Usar ${_esc(sugestao)}`)}</div>` : ''}
+      ${salvo && f.usuario !== salvo ? '<div class="cj-meta" style="margin-top:8px">Se trocar, o link antigo para de funcionar.</div>' : situacao}</div>
+    <div class="cj-linha cj-campo">
+      <div><label class="cj-lbl" for="cj-whats">WhatsApp na página <small>opcional</small></label>
+        <input class="cj-in" id="cj-whats" inputmode="tel" maxlength="20" placeholder="(61) 99999-0000" value="${_esc(f.contato_whatsapp || '')}" oninput="cjCampo('contato_whatsapp', this.value)">
+        ${!f.contato_whatsapp && tel.length >= 10 ? `<div style="margin-top:8px">${usar('contato_whatsapp', tel, 'Usar o telefone do cadastro')}</div>` : ''}</div>
+      <div><label class="cj-lbl" for="cj-cemail">E-mail na página <small>opcional</small></label>
+        <input class="cj-in" id="cj-cemail" type="email" maxlength="120" value="${_esc(f.contato_email || '')}" oninput="cjCampo('contato_email', this.value)">
+        ${!f.contato_email && window._user?.email ? `<div style="margin-top:8px">${usar('contato_email', window._user.email, 'Usar o e-mail da conta')}</div>` : ''}</div>
+    </div>
+    <label class="cj-switch"><input type="checkbox" ${f.recebe_mensagens ? 'checked' : ''} onchange="cjCampo('recebe_mensagens', this.checked)"><span>Receber mensagens de clientes pela página<small>Chegam no e-mail da sua conta. O Meu Processo não guarda o texto.</small></span></label>
+  </div>`;
+}
+// Topo de Meu perfil: o link pessoal, para copiar e divulgar (ou o convite para criar)
+function cjFaixaLink() {
+  if (!('recebe_mensagens' in (CJ.meu || {}))) return '';
+  const u = CJ.meu.usuario;
+  if (!u) return `<div class="cj-link-pub"><i class="ti ti-world"></i><div class="txt"><b>Crie seu link público</b><span>Uma página sua para divulgar no Instagram e no WhatsApp: clientes falam com você e colegas te acham.</span></div>
+    <button class="btn-primary" onclick="cjIrParaLink()">Criar meu link</button></div>`;
+  const noAr = CJ.meu.status === 'aprovado';
+  return `<div class="cj-link-pub"><i class="ti ti-world"></i><div class="txt"><b>Seu link público</b>
+      <span class="url">${noAr ? `<a href="/adv/${_esc(u)}" target="_blank" rel="noopener">${CJ_LINK_PAGINA}${_esc(u)}</a>` : `${CJ_LINK_PAGINA}${_esc(u)} · entra no ar quando a equipe validar seu perfil`}</span></div>
+    ${noAr ? `<button class="btn-secondary" onclick="window.open('/adv/${_jsArg(u)}', '_blank')"><i class="ti ti-external-link"></i> Abrir</button><button class="btn-primary" onclick="cjCopiarLink()"><i class="ti ti-copy"></i> Copiar link</button>` : ''}</div>`;
+}
+function cjIrParaLink() {
+  document.getElementById('cj-box-pagina')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  setTimeout(() => document.getElementById('cj-usuario')?.focus({ preventScroll: true }), 400);
+}
+function cjCopiarLink() {
+  navigator.clipboard?.writeText(`https://${CJ_LINK_PAGINA}${CJ.meu.usuario}`).then(() => showToast('Link copiado.'), () => showToast(`Copie: ${CJ_LINK_PAGINA}${CJ.meu.usuario}`));
 }
 
 function cjTags(k, dica) {
@@ -392,7 +463,19 @@ function cjDadosParaGravar(f) {
   if (instagram && !/^[A-Za-z0-9._]{1,30}$/.test(instagram)) return { erro: 'O Instagram só aceita letras, números, ponto e sublinhado.' };
   const ano = Number(f.inscrito_desde) || null;
   if (ano && (ano < 1950 || ano > new Date().getFullYear())) return { erro: 'Confira o ano de inscrição na OAB.' };
-  return { dados: {
+  // Página pública: só manda as colunas novas depois que migration_conecta_pagina.sql rodou
+  let pagina = {};
+  if ('recebe_mensagens' in (CJ.meu || {})) {
+    const usuario = txt(f.usuario)?.toLowerCase().replace(/^@/, '') || null;
+    if (usuario && (!CJ_RE_USUARIO.test(usuario) || usuario.includes('..'))) return { erro: 'Nome de usuário: de 3 a 30 letras minúsculas, números e ponto (sem ponto no começo nem no fim).' };
+    const whats = String(f.contato_whatsapp || '').replace(/\D/g, '') || null;
+    if (whats && (whats.length < 10 || whats.length > 13)) return { erro: 'Confira o WhatsApp da página, com DDD.' };
+    const email = txt(f.contato_email);
+    if (email && !/^[^@\s<>"]+@[^@\s<>"]+\.[^@\s<>"]+$/.test(email)) return { erro: 'Confira o e-mail da página.' };
+    if (f.recebe_mensagens && !usuario) return { erro: 'Para receber mensagens pela página, escolha um nome de usuário.' };
+    pagina = { usuario, contato_whatsapp: whats, contato_email: email, recebe_mensagens: !!f.recebe_mensagens };
+  }
+  return { dados: { ...pagina,
     foto_url: f.foto_url || null, cidade: txt(f.cidade), uf: f.uf || null,
     atende: f.atende, correspondente: f.correspondente, areas: f.areas, especialidades: f.especialidades,
     tipos: f.tipos, instancias: f.instancias, formacao: f.formacao.map(x => String(x || '').trim()).filter(Boolean),
@@ -417,7 +500,9 @@ async function cjSalvar() {
   const { data: meu } = await _supabase.from('conecta_perfis').select('*').eq('user_id', uid).maybeSingle();
   CJ.meu = meu || CJ.meu;
   CJ.salvando = false;
-  if (errGravar) CJ.erro = `Não deu para salvar: ${errGravar.message}`;
+  if (errGravar) CJ.erro = errGravar.code === '23505' && /usuario/.test(errGravar.message) ? 'Esse nome de usuário já está em uso. Escolha outro.'
+    : errGravar.code === '23514' && /usuario/.test(errGravar.message) ? 'Esse nome de usuário não pode ser usado. Escolha outro.'
+    : `Não deu para salvar: ${errGravar.message}`;
   else if (errPub) CJ.erro = `O perfil foi salvo, mas não deu para conferir o cadastro: ${errPub.message}`;
   cjRender();
   if (errGravar || errPub) return;

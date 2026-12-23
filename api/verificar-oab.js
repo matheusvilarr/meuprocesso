@@ -4,9 +4,13 @@
 //   GET /api/verificar-oab?oab=SP123456 -> { existe: true|false }
 // A trava de verdade é a trigger do banco (migration_oab_unica.sql); esta rota
 // só deixa a tela avisar antes, com uma mensagem clara.
+//
+// Também serve a página pública do advogado (/adv/<usuario> → ?pagina=, lib/conecta-pagina.js):
+// rota pública como esta, e o plano da Vercel não aceita função nova (limite de 12).
 
 import { createClient } from '@supabase/supabase-js';
 import { lerOab } from '../lib/sync-comum.js';
+import { paginaAdvogado } from '../lib/conecta-pagina.js';
 
 const SUPA_URL         = 'https://ctsjhsdblallguftycqs.supabase.co';
 const SUPA_SERVICE_KEY = process.env.SUPABASE_SERVICE_KEY;
@@ -16,6 +20,10 @@ const SUPA_SERVICE_KEY = process.env.SUPABASE_SERVICE_KEY;
 const chavesOab = raw => String(raw || '').split(',').map(lerOab).filter(Boolean).map(o => o.uf + o.num);
 
 export default async function handler(req, res) {
+  if (req.query?.pagina !== undefined) {
+    if (!SUPA_SERVICE_KEY) return res.status(500).send('Configuração ausente.');
+    return paginaAdvogado(req, res, createClient(SUPA_URL, SUPA_SERVICE_KEY));
+  }
   if (req.method !== 'GET') return res.status(405).end();
 
   const oab = String(req.query?.oab || '').slice(0, 40);

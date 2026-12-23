@@ -1,6 +1,6 @@
 -- ============================================================
--- TESTE da Conecta Jurídico (perfil automático, validação, conversa, bloqueio, mural) — NÃO GRAVA NADA.
--- Rode no SQL Editor depois de migration_conecta_mural.sql.
+-- TESTE da Conecta Jurídico (perfil automático, validação, conversa, bloqueio, mural, página pública) — NÃO GRAVA NADA.
+-- Rode no SQL Editor depois de migration_conecta_pagina.sql.
 --
 -- Cria contas de mentira DENTRO de um bloco que sempre termina em erro, então
 -- o banco desfaz tudo: nenhuma conta, perfil ou mensagem fica gravada.
@@ -288,5 +288,35 @@ BEGIN
   SELECT count(*) INTO n FROM public.conecta_anuncios WHERE id = an1;
   IF n <> 0 THEN RAISE EXCEPTION 'FALHOU 26b: anúncio encerrado continuou no mural'; END IF;
 
-  RAISE EXCEPTION 'TUDO CERTO (nada foi gravado): 26 regras conferidas';
+  -- ── PÁGINA PÚBLICA ──
+  -- 27. o advogado escolhe o usuário e os contatos da página
+  PERFORM set_config('request.jwt.claims', json_build_object('sub', t[10], 'role', 'authenticated')::text, true);
+  UPDATE public.conecta_perfis SET usuario = 'teste.conecta.zz', contato_whatsapp = '61999990000',
+    contato_email = 'pagina@exemplo.invalid', recebe_mensagens = true WHERE user_id = t[10];
+  SELECT count(*) INTO n FROM public.conecta_perfis WHERE user_id = t[10] AND usuario = 'teste.conecta.zz' AND recebe_mensagens;
+  IF n <> 1 THEN RAISE EXCEPTION 'FALHOU 27: não gravou o usuário da página'; END IF;
+
+  -- 28. usuário repetido, reservado ou fora do formato não passa; WhatsApp só com números
+  PERFORM set_config('request.jwt.claims', json_build_object('sub', t[9], 'role', 'authenticated')::text, true);
+  UPDATE public.conecta_perfis SET usuario = 'teste.conecta.zz2' WHERE user_id = t[9];
+  SELECT count(*) INTO n FROM public.conecta_perfis WHERE user_id = t[9] AND usuario = 'teste.conecta.zz2';
+  IF n <> 1 THEN RAISE EXCEPTION 'FALHOU 28a: não gravou um usuário válido'; END IF;
+  FOREACH st IN ARRAY ARRAY['teste.conecta.zz', 'admin', 'Maiuscula', 'ab', '.ponto', 'ponto.', 'dois..pontos', 'com espaco'] LOOP
+    falhou := false;
+    BEGIN UPDATE public.conecta_perfis SET usuario = st WHERE user_id = t[9];
+    EXCEPTION WHEN OTHERS THEN falhou := true; END;
+    IF NOT falhou THEN RAISE EXCEPTION 'FALHOU 28b: aceitou o usuário "%"', st; END IF;
+  END LOOP;
+  falhou := false;
+  BEGIN UPDATE public.conecta_perfis SET contato_whatsapp = '12ab' WHERE user_id = t[9];
+  EXCEPTION WHEN OTHERS THEN falhou := true; END;
+  IF NOT falhou THEN RAISE EXCEPTION 'FALHOU 28c: aceitou WhatsApp inválido'; END IF;
+
+  -- 29. o controle do formulário da página é só do servidor
+  falhou := false;
+  BEGIN PERFORM 1 FROM public.conecta_contatos LIMIT 1;
+  EXCEPTION WHEN OTHERS THEN falhou := true; END;
+  IF NOT falhou THEN RAISE EXCEPTION 'FALHOU 29: advogado leu o controle do formulário'; END IF;
+
+  RAISE EXCEPTION 'TUDO CERTO (nada foi gravado): 29 regras conferidas';
 END $$;

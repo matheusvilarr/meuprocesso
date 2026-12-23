@@ -108,6 +108,20 @@ textarea.cj-in { resize: vertical; min-height: 88px; }
 .cj-salvar { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
 .cj-erro { color: var(--cj-erro); font-size: 13px; line-height: 20px; }
 
+.cj-url { display: flex; align-items: stretch; border: 1px solid var(--cj-line-2); border-radius: 8px; background: #fff; overflow: hidden; }
+.cj-url:focus-within { border-color: var(--cj-accent); box-shadow: 0 0 0 3px var(--cj-accent-bg); }
+.cj-url span { display: flex; align-items: center; padding: 0 4px 0 12px; font: 400 13px var(--cj-mono); color: var(--cj-t3); background: var(--cj-raised); white-space: nowrap; }
+.cj-url .cj-in { border: 0; border-radius: 0; min-width: 0; font-family: var(--cj-mono); font-size: 13px; }
+.cj-url .cj-in:focus { box-shadow: none; }
+
+.cj-link-pub { display: flex; gap: 12px; align-items: center; background: #fff; border: 1px solid var(--cj-line); border-radius: 12px; padding: 16px 20px; margin-bottom: 16px; flex-wrap: wrap; }
+.cj-link-pub > .ti { font-size: 20px; color: var(--cj-accent); flex-shrink: 0; }
+.cj-link-pub .txt { flex: 1; min-width: 200px; display: grid; gap: 2px; font-size: 13px; line-height: 20px; color: var(--cj-t2); }
+.cj-link-pub .txt b { font: 500 14px/20px Montserrat, sans-serif; color: var(--cj-t1); }
+.cj-link-pub .url { font-family: var(--cj-mono); overflow-wrap: anywhere; }
+.cj-link-pub .url a { color: var(--cj-accent-ink); }
+.cj-link-pub .btn-primary, .cj-link-pub .btn-secondary { display: inline-flex; gap: 6px; align-items: center; flex-shrink: 0; }
+
 /* perfil completo (janela) */
 .cj-ov { position: fixed; inset: 0; background: rgba(35, 35, 31, .45); z-index: 300; display: flex; align-items: center; justify-content: center; padding: 16px; }
 .cj-modal { background: #fff; border-radius: 16px; width: min(840px, 100%); max-height: calc(100vh - 32px); overflow: auto; box-shadow: 0 8px 24px rgba(0,0,0,.12); display: flex; flex-direction: column; }
@@ -239,6 +253,7 @@ button.cj-an-autor:hover .nome { text-decoration: underline; text-underline-offs
   .cj-pf-sec { grid-template-columns: minmax(0, 1fr); gap: 4px; }
   .cj-pf-sec .k { margin-top: 8px; }
   .cj-linha { flex-direction: column; gap: 16px; }
+  .cj-url span { font-size: 12px; padding-left: 8px; }
   .cj-aviso, .cj-info, .cj-ok { flex-wrap: wrap; }
   .cj-faixa-acao { margin-left: 24px; }
   .cj-mural-topo { flex-direction: column; gap: 0; }

@@ -14,7 +14,8 @@
   ],
   "rewrites": [
     { "source": "/descadastrar", "destination": "/api/cron/verificar-atualizacoes?acao=descadastrar" },
-    { "source": "/confirmar-cadastro", "destination": "/api/cron/verificar-atualizacoes?acao=confirmar-cadastro" }
+    { "source": "/confirmar-cadastro", "destination": "/api/cron/verificar-atualizacoes?acao=confirmar-cadastro" },
+    { "source": "/adv/:usuario", "destination": "/api/verificar-oab?pagina=:usuario" }
   ],
   "headers": [
     {

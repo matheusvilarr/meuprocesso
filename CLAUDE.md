@@ -60,7 +60,7 @@ Repositório: `github.com/matheusvilarr/meuprocesso`
 │   ├── admin.js            # Backend do painel admin (~22 ?acao=)
 │   ├── colaboradores.js    # Convidar / aceitar convite de colaborador
 │   ├── codigo-acesso.js    # Validar / registrar código de acesso (público — roda antes da sessão existir)
-│   ├── verificar-oab.js    # OAB já usada em outra conta? (público — usado no cadastro)
+│   ├── verificar-oab.js    # OAB já usada em outra conta? (público) + página pública /adv/<usuario> (?pagina=)
 │   ├── processos-descobertos.js # Processos achados pela OAB: listar / ignorar / marcar importado
 │   ├── email-transacional.js    # E-mail "cadastro recebido"
 │   ├── salvar-evento.js    # Salva eventos de calendário
@@ -71,6 +71,8 @@ Repositório: `github.com/matheusvilarr/meuprocesso`
 │       └── verificar-atualizacoes.js  # Cron de e-mail: lê o que sincronizar.js gravou
 ├── lib/                    # Código de servidor compartilhado (fora de api/ = não conta no limite)
 │   ├── sync-comum.js       # Funções compartilhadas entre crons (DataJud, e-mail, etc.)
+│   ├── conecta.js          # Conecta no servidor: e-mails, avisos, painel admin
+│   ├── conecta-pagina.js   # Página pública do advogado (/adv/<usuario>) e o formulário de contato
 │   └── djen-cadernos.js    # Lógica do cron de cadernos do DJEN
 ├── scripts/
 │   ├── api.py              # FastAPI — expõe scrapers como REST (porta 8000)
@@ -190,6 +192,7 @@ antiga em aberto — parcial e adiantado de vários meses são o mesmo gesto.
 | `avisos_sistema` | `aviso_sistema` | Faixa no topo do dashboard escrita pelo admin (painel → "Aviso aos advogados"); 1 ativo por vez |
 | `conecta_perfis`, `conecta_config` | `conecta_juridico`, `conecta_perfil_automatico` | Conecta Jurídico: perfil do advogado na rede (criado sozinho no cadastro) e data de lançamento |
 | `conecta_anuncios` (+ `cartao`/`anuncio_id` em `conecta_mensagens`) | `conecta_mural` | Conecta: mural de parcerias (anúncio) e cartão do caso dentro da conversa |
+| `conecta_contatos` (+ `usuario`, `contato_*`, `recebe_mensagens` em `conecta_perfis`) | `conecta_pagina` | Conecta: página pública do advogado; a tabela só limita o formulário (sem texto, sem IP) |
 | `conecta_propostas`, `conecta_mensagens`, `conecta_bloqueios`, `conecta_denuncias` | `conecta_conversas`, `conecta_chat` | Conecta: conversa (linha de `conecta_propostas` com status `aceita` — nome histórico), mensagens, bloqueio e denúncia |
 
 Notas, comentários de processo e de cliente são editados por funções SQL atômicas
@@ -482,7 +485,7 @@ do painel admin (`js/admin-conecta.js` → `api/admin.js?acao=conecta...` → `l
   por dia** (decisão do Matheus); "Aceitando parcerias" desligado = não recebe conversa nova. No banco a conversa é uma
   linha de `conecta_propostas` com status `aceita` (área/tipo/texto só nas antigas); `conecta_propor/_responder/_cancelar`
   ficam no banco sem permissão. Mensagem, bloqueio e denúncia por RLS; só perfil **aprovado** escreve. Bloqueio vale nos
-  dois sentidos e o bloqueado não fica sabendo. Teste das regras (perfil automático, validação, conversa, mural): `supabase/teste_conecta_conversas.sql` (não grava nada; contas falsas com OAB "ZZ", uma por conta, porque o banco recusa OAB repetida).
+  dois sentidos e o bloqueado não fica sabendo. Teste das regras (perfil automático, validação, conversa, mural, página pública): `supabase/teste_conecta_conversas.sql` (não grava nada; contas falsas com OAB "ZZ", uma por conta, porque o banco recusa OAB repetida).
 - **Mural de parcerias** (aba "Parcerias", `migration_conecta_mural.sql`, decisão de 22/12/2026): só validado vê e anuncia;
   até 5 abertos (`conecta_anunciar`), sai do mural em 30 dias; "Tenho interesse" = `conecta_conversar(p_para, p_texto, p_anuncio)`
   (chega mesmo com "Aceitando parcerias" desligado) e leva o cartão do anúncio. No chat, "Mostrar processo" =
@@ -490,6 +493,13 @@ do painel admin (`js/admin-conecta.js` → `api/admin.js?acao=conecta...` → `l
   "mostrar" acrescenta número/classe/órgão **vindos do processo** (do advogado ou do escritório) — nunca partes; segredo de
   justiça (`nivel_sigilo` > 0) não mostra. A fase é digitada pelo advogado (texto de andamento pode ter nome de parte).
   Gravar cartão direto em `conecta_mensagens` não passa (GRANT por coluna). Admin tira anúncio do ar pela denúncia.
+- **Página pública** (`/adv/<usuario>`, `migration_conecta_pagina.sql`, decisão de 23/12/2026): o advogado escolhe o
+  nome de usuário em Meu perfil (sem usuário não há página — é o "ligar"); só perfil **aprovado** fica no ar, e antes do
+  lançamento só o de admin. Rewrite no `vercel.json` → `api/verificar-oab?pagina=` → `lib/conecta-pagina.js` (HTML montado
+  no servidor: prévia do link com foto e nome). Para clientes: WhatsApp/e-mail que ele escolhe + formulário (vai por
+  e-mail ao advogado com "responder" para o cliente; **não guarda** o texto; `conecta_contatos` limita 3/h por IP, 10/dia
+  por advogado, 40/dia no total — cota da Resend). Para advogados: `?abrir=conecta-adv&u=<usuario>` abre o perfil na Conecta.
+  Formato do usuário = CHECK da migration = `CJ_RE_USUARIO` (conecta.js) = `RE_USUARIO` (conecta-pagina.js) — mudar nos três.
 - Tempo real: Supabase Realtime em `conecta_mensagens`/`conecta_propostas`; se o canal cair, a tela confere a cada 30 s.
 - E-mail: conversa nova sai na hora, com a 1ª mensagem (`api/email-transacional` `tipo: 'conecta-aviso'`, evento
   `conversa`, só quem abriu pede, até 10 min depois); mensagem não lida há 2h sai pelo cron de e-mail (`conectaLembretes`,
