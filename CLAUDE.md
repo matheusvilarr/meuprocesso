@@ -58,7 +58,7 @@ Repositório: `github.com/matheusvilarr/meuprocesso`
 ├── api/                    # ⚠️ 12 funções = LIMITE do plano Hobby da Vercel (ver abaixo)
 │   ├── buscar-processo.js  # Proxy DataJud CNJ (busca por número, OAB, nome, CPF) — exige login
 │   ├── admin.js            # Backend do painel admin (~22 ?acao=)
-│   ├── colaboradores.js    # Convidar / aceitar / buscar usuário por e-mail
+│   ├── colaboradores.js    # Convidar / aceitar convite de colaborador
 │   ├── codigo-acesso.js    # Validar / registrar código de acesso (público — roda antes da sessão existir)
 │   ├── verificar-oab.js    # OAB já usada em outra conta? (público — usado no cadastro)
 │   ├── processos-descobertos.js # Processos achados pela OAB: listar / ignorar / marcar importado
@@ -501,6 +501,10 @@ do painel admin (`js/admin-conecta.js` → `api/admin.js?acao=conecta...` → `l
   **menos buscar/cadastrar processo**. Regra única: `window._pendenciasCadastro` (auth-guard.js).
   Trava em `openModal` (`modal-busca-tribunal`, `modal-novo-processo`) e `_exigirCadastroCompleto()` nas
   funções de buscar/importar/salvar e no scan do DJEN. Colaborador nunca é travado.
+- **Uma OAB por conta, no banco:** trigger `barrar_oab_duplicada` em `auth.users` (`migration_oab_unica.sql`) recusa
+  OAB que **entra** no perfil quando outra conta confirmada já a usa (duplicatas antigas ficam como estão). A tela avisa
+  antes por `/api/verificar-oab` (função `oab_em_uso`). Leitura da OAB: `oabs_normalizadas` (SQL) = `lerOab`
+  (lib/sync-comum.js) = `_oabsValidas` (auth-guard.js) — **mudar nas três** (a migration tem autoteste).
 - "Complete seu cadastro" (`#tela-oab`) abre sozinho só no 1º acesso (fecha em "Agora não"); depois fica a
   faixa `.aviso-cadastro`. `?completar=1` (botões de e-mail) abre direto.
 - Boas-vindas para **toda** conta nova no 1º acesso (`boas_vindas_enviada`, até 7 dias); a busca pela OAB

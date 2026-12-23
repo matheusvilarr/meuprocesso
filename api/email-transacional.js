@@ -39,6 +39,7 @@ export default async function handler(req, res) {
   const primeiroNome = nome.split(' ')[0] || 'Advogado(a)';
 
   if (tipo === 'cadastro') {
+    if (!(await primeiraVezHoje(user.id, 'email-cadastro'))) return res.json({ ok: true, jaEnviado: true });
     await enviarEmail(user.email, 'Recebemos seu cadastro — Meu Processo', templateCadastro(esc(primeiroNome)));
     return res.json({ ok: true });
   }
@@ -49,6 +50,9 @@ export default async function handler(req, res) {
     const plano = String(req.body?.plano || '');
     const p = PLANOS[plano];
     if (!p) return res.status(400).json({ erro: 'plano inválido.' });
+    // O pedido já fica salvo no banco (1 em andamento por conta) e aparece no painel;
+    // o e-mail é só o aviso — repetir no mesmo dia não acrescenta nada.
+    if (!(await primeiraVezHoje(user.id, 'email-licenca'))) return res.json({ ok: true, jaEnviado: true });
 
     const dados = {
       nome:     nome || '(sem nome)',
@@ -81,6 +85,17 @@ export default async function handler(req, res) {
   }
 
   return res.status(400).json({ erro: 'tipo inválido.' });
+}
+
+// 1 e-mail por conta e tipo por dia. Sem isso, chamar esta rota em loop esgotava a cota
+// diária da Resend e paravam os avisos de processo de TODOS os advogados.
+// A trava é a chave primária de notif_log (user_id + tipo + data), como em alertarAdmins.
+async function primeiraVezHoje(userId, tipo) {
+  const svc = process.env.SUPABASE_SERVICE_KEY;
+  if (!svc) return true;
+  const dia = new Date(Date.now() - 3 * 3600 * 1000).toISOString().slice(0, 10);
+  const { error } = await createClient(SUPA_URL, svc).from('notif_log').insert({ user_id: userId, tipo, data: dia });
+  return error?.code !== '23505';   // outra falha ao registrar não segura o aviso de venda
 }
 
 async function enviarEmail(para, assunto, html) {

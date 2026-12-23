@@ -1,7 +1,9 @@
-// Endpoints do workspace colaborativo (convite, aceite e busca de usuário por e-mail).
+// Endpoints do workspace colaborativo (convite e aceite).
 //   POST /api/colaboradores?acao=convidar   { email, cargo, nivel_acesso, processo_id }
 //   POST /api/colaboradores?acao=aceitar    { token }
-//   GET  /api/colaboradores?acao=buscar-usuario&email=...
+// (A busca de usuário por e-mail do compartilhamento é a função do banco
+// buscar_usuario_por_email; a rota ?acao=buscar-usuario daqui não tinha chamador
+// e percorria a lista inteira do Auth a cada pedido — removida em 22/12/2026.)
 
 import { createClient } from '@supabase/supabase-js';
 import crypto from 'crypto';
@@ -13,7 +15,6 @@ export default async function handler(req, res) {
   const acao = req.query?.acao;
   if (acao === 'convidar')       return convidar(req, res);
   if (acao === 'aceitar')        return aceitar(req, res);
-  if (acao === 'buscar-usuario') return buscarUsuario(req, res);
   return res.status(400).json({ erro: 'acao inválida.' });
 }
 
@@ -139,50 +140,5 @@ async function aceitar(req, res) {
     escritorio_id:  data.escritorio_id,
     titular_nome:   titularNome,
     cargo:          data.cargo,
-  });
-}
-
-async function buscarUsuario(req, res) {
-  if (req.method !== 'GET') return res.status(405).end();
-
-  const SUPA_SVC_KEY = process.env.SUPABASE_SERVICE_KEY;
-  const { email } = req.query;
-  if (!email || !email.includes('@')) {
-    return res.status(400).json({ erro: 'E-mail inválido.' });
-  }
-
-  const token = req.headers['authorization']?.slice(7);
-  if (!token) return res.status(401).end();
-
-  const userClient = createClient(SUPA_URL, SUPA_ANON_KEY);
-  const { data: { user }, error: userErr } = await userClient.auth.getUser(token);
-  if (userErr || !user) return res.status(401).json({ erro: 'Token inválido.' });
-
-  const supaAdmin = createClient(SUPA_URL, SUPA_SVC_KEY);
-
-  // listUsers devolve no máximo 1000 por página. Sem paginar, passando de 1000
-  // contas o compartilhamento passaria a dizer "usuário não encontrado" para
-  // quem está cadastrado.
-  const alvo = email.toLowerCase().trim();
-  let found = null;
-  for (let page = 1; page <= 50 && !found; page++) {
-    const { data, error } = await supaAdmin.auth.admin.listUsers({ page, perPage: 1000 });
-    if (error) return res.status(500).json({ erro: error.message });
-    const lote = data?.users || [];
-    found = lote.find(u => u.email?.toLowerCase() === alvo) || null;
-    if (lote.length < 1000) break;
-  }
-
-  if (!found) {
-    return res.status(404).json({ erro: 'Usuário não encontrado. Verifique se o e-mail está cadastrado na plataforma.' });
-  }
-  if (found.id === user.id) {
-    return res.status(400).json({ erro: 'Você não pode compartilhar um processo com você mesmo.' });
-  }
-
-  return res.status(200).json({
-    id:    found.id,
-    email: found.email,
-    nome:  found.user_metadata?.nome || found.email.split('@')[0],
   });
 }

@@ -5265,7 +5265,12 @@ async function _salvarTelaOAB() {
     if (pedeTel) dados.telefone = tel;
     if (como)    dados.como_conheceu = como;
     const { error } = await _supabase.auth.updateUser({ data: dados });
-    if (error) { err.textContent = 'Não deu pra salvar: ' + error.message; return; }
+    if (error) {
+      err.textContent = _erroOabDuplicada(error)
+        ? 'Essa OAB já tem uma conta no Meu Processo. Se for sua, entre por ela — ou fale com o suporte.'
+        : 'Não deu pra salvar: ' + error.message;
+      return;
+    }
     if (como && typeof gtag === 'function') gtag('set', 'user_properties', { acquisition_self_reported: como });
     _gaTelaOAB('oab_tela_salva');
 
@@ -6639,6 +6644,12 @@ async function salvarPerfil() {
   showToast('Perfil salvo com sucesso!');
 }
 
+// A trigger barrar_oab_duplicada (migration_oab_unica.sql) recusa OAB de outra conta; o Auth
+// devolve isso como erro de banco genérico. É a única trava do banco na gravação do perfil.
+function _erroOabDuplicada(error) {
+  return /OAB já tem uma conta|database error/i.test(error?.message || '');
+}
+
 async function salvarEscritorio() {
   const escritorio = document.getElementById('config-escritorio')?.value.trim() || '';
   const oabBruta   = document.getElementById('config-oab')?.value.trim()        || '';
@@ -6654,11 +6665,21 @@ async function salvarEscritorio() {
   }
   const oab = validas.map(o => `${o.uf} ${o.num}`).join(', ');
 
+  // Mesma checagem do cadastro, só para a OAB que entrou agora (a que já estava
+  // no perfil não se confere de novo). O banco também barra — isto só dá a
+  // mensagem clara antes.
+  const atuais = new Set((window._oabsValidas?.(window._user?.user_metadata?.oab) || []).map(o => o.uf + o.num));
+  for (const o of validas.filter(o => !atuais.has(o.uf + o.num))) {
+    const r = await fetch('/api/verificar-oab?oab=' + encodeURIComponent(o.uf + o.num)).catch(() => null);
+    const { existe } = r ? await r.json().catch(() => ({})) : {};
+    if (existe) { showToast(`A OAB ${o.uf} ${o.num} já tem uma conta no Meu Processo. Se for sua, fale com o suporte.`, 'warning'); return; }
+  }
+
   const { error } = await _supabase.auth.updateUser({
     data: { escritorio, oab, telefone }
   });
 
-  if (error) { showToast('Erro ao salvar: ' + error.message); return; }
+  if (error) { showToast(_erroOabDuplicada(error) ? 'Essa OAB já tem uma conta no Meu Processo. Se for sua, fale com o suporte.' : 'Erro ao salvar: ' + error.message); return; }
 
   if (window._user) {
     window._user.user_metadata = {
