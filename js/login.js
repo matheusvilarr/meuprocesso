@@ -1,3 +1,15 @@
+// ?redirect= só pode levar a uma página DESTE site: "javascript:..." ali rodava código no nosso
+// domínio com a sessão do advogado, e "https://outro" ou "//outro" levava a um site falso.
+// O URL() normaliza "/\outro" e tabulação como o navegador faz, por isso a comparação é pela origem.
+function _destinoSeguro() {
+  const r = new URLSearchParams(window.location.search).get('redirect') || '';
+  try {
+    const u = new URL(r, window.location.origin);
+    if (r.startsWith('/') && u.origin === window.location.origin) return u.pathname + u.search + u.hash;
+  } catch (_) {}
+  return '/dashboard';
+}
+
 // ── Conta bloqueada via Google OAuth ────────────────────────────────────────
 // O Supabase redireciona o erro de conta banida direto pro domínio raiz
 // (ignora o redirectTo do botão), não pra cá — então index.html detecta e
@@ -53,8 +65,7 @@ if (/error_code=user_banned/.test(window.location.hash) || new URLSearchParams(w
 window.addEventListener('pageshow', async () => {
   const { data: { session } } = await _supabase.auth.getSession();
   if (session) {
-    const params = new URLSearchParams(window.location.search);
-    window.location.replace(params.get('redirect') || '/dashboard');
+    window.location.replace(_destinoSeguro());
   }
 });
 
@@ -91,7 +102,7 @@ document.getElementById('btnLinkedin').addEventListener('click', async function 
   this.disabled = true;
   document.getElementById('btnLinkedinTxt').textContent = 'Redirecionando...';
   try { sessionStorage.setItem('mp_login', 'linkedin'); } catch (_) {}
-  const destino = new URLSearchParams(window.location.search).get('redirect') || '/dashboard';
+  const destino = _destinoSeguro();
   const { error } = await _supabase.auth.signInWithOAuth({
     provider: 'linkedin_oidc',
     options: { redirectTo: window.location.origin + destino },
@@ -110,7 +121,7 @@ document.getElementById('btnGoogle').addEventListener('click', async function ()
   // Trocar o textContent do botão apagaria o ícone do Google junto.
   document.getElementById('btnGoogleTxt').textContent = 'Redirecionando...';
   try { sessionStorage.setItem('mp_login', 'google'); } catch (_) {}
-  const destino = new URLSearchParams(window.location.search).get('redirect') || '/dashboard';
+  const destino = _destinoSeguro();
   await _supabase.auth.signInWithOAuth({
     provider: 'google',
     options: { redirectTo: window.location.origin + destino },
@@ -195,8 +206,7 @@ document.getElementById('loginForm').addEventListener('submit', async function (
   // O evento "login" do GA sai no dashboard (auth-guard.js) — daqui o
   // redirect corta o envio.
   try { sessionStorage.setItem('mp_login', 'email'); } catch (_) {}
-  const params = new URLSearchParams(window.location.search);
-  window.location.href = params.get('redirect') || '/dashboard';
+  window.location.href = _destinoSeguro();
 });
 
 // Explica o que realmente aconteceu e dá o caminho de saída ali mesmo, em vez

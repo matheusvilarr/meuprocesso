@@ -2595,7 +2595,7 @@ function renderizarListaProcessos(lista) {
         ${p.classe ? `<span style="margin-left:6px;color:var(--gray-400)">· ${_esc(p.classe)}</span>` : ''}
       </div>
       <div class="pc-meta" style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
-        <span class="badge badge-${areaMap[p.area] || 'civil'}">${p.area || 'Cível'}</span>
+        <span class="badge badge-${areaMap[p.area] || 'civil'}">${_esc(p.area || 'Cível')}</span>
         ${temSync && !isShared ? `
           <button class="btn-atualizar-mini"
             onclick="verificarProcessoAgora(event,'${p.id}','${_jsArg(p.datajud_index)}','${_jsArg(p.numero)}')">
@@ -5416,7 +5416,7 @@ async function carregarArquivados() {
         ${p.classe ? `<span style="margin-left:6px;color:var(--gray-400)">· ${_esc(p.classe)}</span>` : ''}
       </div>
       <div class="pc-meta">
-        <span class="badge badge-${areaMap[p.area] || 'civil'}">${p.area || 'Cível'}</span>
+        <span class="badge badge-${areaMap[p.area] || 'civil'}">${_esc(p.area || 'Cível')}</span>
         <div style="display:flex;gap:4px;margin-left:auto">
           ${temSync ? `
             <button class="btn-atualizar-mini"
