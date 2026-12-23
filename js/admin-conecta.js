@@ -57,15 +57,17 @@ function renderConectaAdmin() {
   const cabecalho = '<tr><th>Advogado</th><th>Cidade</th><th>Áreas e frase</th><th>Situação</th><th>Entrou na fila</th><th></th></tr>';
 
   const denuncia = x => {
-    const conv = d.conversas?.[x.proposta_id];
+    const conv = d.conversas?.[x.proposta_id], an = d.anuncios?.[x.anuncio_id];
     const msgs = (conv?.mensagens || []).map(m => `<div style="margin:4px 0;"><span style="color:#6b7280;font-size:11px;">${cjaData(m.criado_em)} · ${esc(nome[m.autor] || 'desconhecido')}</span><div style="white-space:pre-wrap;">${esc(m.texto)}</div></div>`).join('');
     return `<div class="saude-alerta alerta-atencao" style="display:block;margin:0 0 12px;">
       <div><b>${esc(nome[x.quem] || 'Alguém')}</b> denunciou <b>${esc(nome[x.denunciado] || 'um advogado')}</b> · ${CJA_MOTIVOS[x.motivo] || esc(x.motivo)} · ${cjaData(x.criado_em)}</div>
       ${x.texto ? `<div style="margin-top:6px;white-space:pre-wrap;">"${esc(x.texto)}"</div>` : ''}
       ${conv?.proposta?.texto ? `<div style="margin-top:10px;font-size:12px;color:#374151;"><b>Proposta</b> (${esc(conv.proposta.area)}): <span style="white-space:pre-wrap;">${esc(conv.proposta.texto)}</span></div>` : ''}
       ${msgs ? `<div style="margin-top:8px;max-height:220px;overflow:auto;background:#fff;border-radius:8px;padding:8px 12px;font-size:13px;">${msgs}</div>` : ''}
+      ${an ? `<div style="margin-top:8px;background:#fff;border-radius:8px;padding:8px 12px;font-size:13px;"><b>Anúncio</b> (${esc(an.area)} · ${esc(an.uf)}${an.status !== 'aberto' ? ` · ${esc(an.status)}` : ''})${an.numero ? ` · ${esc(an.numero)}` : ''}<div style="white-space:pre-wrap;margin-top:4px;">${esc(an.descricao)}</div>${an.fase ? `<div style="color:#6b7280;margin-top:4px;">Fase: ${esc(an.fase)}</div>` : ''}</div>` : ''}
       <div style="margin-top:10px;display:flex;gap:8px;">
         <button class="adm-btn-small" onclick="cjaDenuncia('${esc(x.id)}', 'arquivar')">Arquivar (sem problema)</button>
+        ${an?.status === 'aberto' ? `<button class="adm-btn-small danger" onclick="cjaDenuncia('${esc(x.id)}', 'remover')">Tirar o anúncio do ar</button>` : ''}
         <button class="adm-btn-small danger" onclick="cjaDenuncia('${esc(x.id)}', 'suspender')">Suspender ${esc((nome[x.denunciado] || '').split(' ')[0])}</button>
       </div></div>`;
   };
@@ -77,6 +79,7 @@ function renderConectaAdmin() {
       <div class="sync-stat ${abertas.length ? 'sync-stat-orange' : ''}"><span class="sync-stat-val">${abertas.length}</span><span class="sync-stat-lbl">Denúncias abertas</span></div>
       <div class="sync-stat"><span class="sync-stat-val">${n.conversas ?? 0}</span><span class="sync-stat-lbl">Conversas</span></div>
       <div class="sync-stat"><span class="sync-stat-val">${n.mensagens ?? 0}</span><span class="sync-stat-lbl">Mensagens</span></div>
+      <div class="sync-stat"><span class="sync-stat-val">${n.anuncios ?? 0}</span><span class="sync-stat-lbl">Anúncios abertos</span></div>
     </div>
     <div style="margin-top:24px;font-size:14px;line-height:1.6;">
       <h3 style="font-size:15px;margin:0 0 8px;">Lançamento</h3>${lancamento}${email}

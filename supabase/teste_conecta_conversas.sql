@@ -1,6 +1,6 @@
 -- ============================================================
--- TESTE da Conecta Jurídico (perfil automático, validação, conversa, bloqueio) — NÃO GRAVA NADA.
--- Rode no SQL Editor depois de migration_conecta_chat.sql.
+-- TESTE da Conecta Jurídico (perfil automático, validação, conversa, bloqueio, mural) — NÃO GRAVA NADA.
+-- Rode no SQL Editor depois de migration_conecta_mural.sql.
 --
 -- Cria contas de mentira DENTRO de um bloco que sempre termina em erro, então
 -- o banco desfaz tudo: nenhuma conta, perfil ou mensagem fica gravada.
@@ -24,6 +24,11 @@ DECLARE
   k int := 0;
   st text;
   falhou boolean;
+  an1 uuid;
+  conv uuid;
+  proc11 uuid := gen_random_uuid();   -- processo de t[11], público
+  proc11s uuid := gen_random_uuid();  -- processo de t[11], em segredo de justiça
+  procA uuid := gen_random_uuid();    -- processo de A
 BEGIN
   todos := ARRAY[a, b, c] || t;
 
@@ -200,5 +205,88 @@ BEGIN
   SELECT status INTO st FROM public.conecta_perfis WHERE user_id = d;
   IF st IS DISTINCT FROM 'em_analise' THEN RAISE EXCEPTION 'FALHOU 19b: trocou a OAB e continuou validado (%)', st; END IF;
 
-  RAISE EXCEPTION 'TUDO CERTO (nada foi gravado): 19 regras conferidas';
+  -- ── MURAL DE PARCERIAS ── (t[11] anuncia, t[10] se interessa; lançamento já preenchido na regra 16)
+  PERFORM set_config('role', 'none', true);
+  INSERT INTO public.processos (id, user_id, nome, numero, classe, tribunal, orgao_julgador, area, nivel_sigilo) VALUES
+    (proc11,  t[11], 'Teste', '0000001-00.2026.8.07.0001', 'Procedimento Comum Cível', 'TJDFT', '1ª Vara Cível', 'Cível', 0),
+    (proc11s, t[11], 'Teste', '0000002-00.2026.8.07.0001', 'Divórcio', 'TJDFT', 'Vara de Família', 'Família', 1),
+    (procA,   a,     'Teste', '0000003-00.2026.8.07.0001', 'Procedimento Comum Cível', 'TJDFT', '2ª Vara Cível', 'Cível', 0);
+
+  -- 20. validado anuncia em sigilo; quem está em validação não anuncia
+  PERFORM set_config('request.jwt.claims', json_build_object('sub', t[11], 'role', 'authenticated')::text, true);
+  PERFORM set_config('role', 'authenticated', true);
+  an1 := public.conecta_anunciar('parecer', 'Cível', 'DF', 'Brasília', NULL, 'Preciso de parecer sobre contrato de locação comercial.', NULL, false, NULL);
+  SELECT count(*) INTO n FROM public.conecta_anuncios WHERE id = an1 AND numero IS NULL;
+  IF n <> 1 THEN RAISE EXCEPTION 'FALHOU 20a: anúncio em sigilo não ficou como devia'; END IF;
+  PERFORM set_config('request.jwt.claims', json_build_object('sub', d, 'role', 'authenticated')::text, true);
+  falhou := false;
+  BEGIN PERFORM public.conecta_anunciar('parecer', 'Cível', 'DF', NULL, NULL, 'Quem está em validação tentando anunciar.', NULL, false, NULL);
+  EXCEPTION WHEN OTHERS THEN falhou := true; END;
+  IF NOT falhou THEN RAISE EXCEPTION 'FALHOU 20b: perfil em validação anunciou'; END IF;
+
+  -- 21. mostrar o processo: o número vem do processo; segredo de justiça e processo de outro advogado não passam
+  PERFORM set_config('request.jwt.claims', json_build_object('sub', t[11], 'role', 'authenticated')::text, true);
+  v_id := public.conecta_anunciar('audiencia', 'Cível', 'DF', NULL, NULL, 'Audiência de instrução, preciso de correspondente.', proc11, true, 'Audiência marcada');
+  SELECT numero INTO st FROM public.conecta_anuncios WHERE id = v_id;
+  IF st IS DISTINCT FROM '0000001-00.2026.8.07.0001' THEN RAISE EXCEPTION 'FALHOU 21a: número do processo não entrou (%)', st; END IF;
+  falhou := false;
+  BEGIN PERFORM public.conecta_anunciar('divido', 'Família', 'DF', NULL, NULL, 'Processo em segredo de justiça mostrado.', proc11s, true, NULL);
+  EXCEPTION WHEN OTHERS THEN falhou := true; END;
+  IF NOT falhou THEN RAISE EXCEPTION 'FALHOU 21b: mostrou processo em segredo de justiça'; END IF;
+  falhou := false;
+  BEGIN PERFORM public.conecta_anunciar('divido', 'Cível', 'DF', NULL, NULL, 'Anunciando o processo de outro advogado.', procA, true, NULL);
+  EXCEPTION WHEN OTHERS THEN falhou := true; END;
+  IF NOT falhou THEN RAISE EXCEPTION 'FALHOU 21c: anunciou processo de outro advogado'; END IF;
+
+  -- 22. até 5 anúncios abertos
+  FOR i IN 3..5 LOOP
+    PERFORM public.conecta_anunciar('assumo', 'Cível', 'DF', NULL, NULL, 'Anúncio de teste para o limite de cinco.', NULL, false, NULL);
+  END LOOP;
+  falhou := false;
+  BEGIN PERFORM public.conecta_anunciar('assumo', 'Cível', 'DF', NULL, NULL, 'Sexto anúncio aberto deve parar.', NULL, false, NULL);
+  EXCEPTION WHEN OTHERS THEN falhou := true; END;
+  IF NOT falhou THEN RAISE EXCEPTION 'FALHOU 22: passou de 5 anúncios abertos'; END IF;
+
+  -- 23. validado vê o anúncio; quem está em validação não vê
+  PERFORM set_config('request.jwt.claims', json_build_object('sub', t[10], 'role', 'authenticated')::text, true);
+  SELECT count(*) INTO n FROM public.conecta_anuncios WHERE id = an1;
+  IF n <> 1 THEN RAISE EXCEPTION 'FALHOU 23a: validado não viu o anúncio'; END IF;
+  PERFORM set_config('request.jwt.claims', json_build_object('sub', d, 'role', 'authenticated')::text, true);
+  SELECT count(*) INTO n FROM public.conecta_anuncios WHERE id = an1;
+  IF n <> 0 THEN RAISE EXCEPTION 'FALHOU 23b: perfil em validação viu o anúncio'; END IF;
+
+  -- 24. "Tenho interesse": abre a conversa com o cartão do anúncio; ninguém forja cartão na mão
+  PERFORM set_config('request.jwt.claims', json_build_object('sub', t[10], 'role', 'authenticated')::text, true);
+  conv := public.conecta_conversar(t[11], 'Tenho interesse, faço parecer de locação.', an1);
+  SELECT count(*) INTO n FROM public.conecta_mensagens WHERE proposta_id = conv AND anuncio_id = an1 AND cartao->>'de' = 'anuncio';
+  IF n <> 1 THEN RAISE EXCEPTION 'FALHOU 24a: a conversa não levou o cartão do anúncio'; END IF;
+  falhou := false;
+  BEGIN INSERT INTO public.conecta_mensagens (proposta_id, autor, texto, cartao) VALUES (conv, t[10], 'forjado', '{"numero":"123"}');
+  EXCEPTION WHEN OTHERS THEN falhou := true; END;
+  IF NOT falhou THEN RAISE EXCEPTION 'FALHOU 24b: gravou cartão forjado direto'; END IF;
+
+  -- 25. "Mostrar processo" no chat: só quem está na conversa
+  PERFORM set_config('request.jwt.claims', json_build_object('sub', t[11], 'role', 'authenticated')::text, true);
+  PERFORM public.conecta_mostrar_processo(conv, 'parecer', 'Cível', 'DF', NULL, NULL, 'Contrato de locação com cláusula de reajuste.', proc11, true, 'Contestação');
+  SELECT count(*) INTO n FROM public.conecta_mensagens WHERE proposta_id = conv AND cartao->>'numero' = '0000001-00.2026.8.07.0001';
+  IF n <> 1 THEN RAISE EXCEPTION 'FALHOU 25a: cartão do processo não entrou na conversa'; END IF;
+  PERFORM set_config('request.jwt.claims', json_build_object('sub', c, 'role', 'authenticated')::text, true);
+  falhou := false;
+  BEGIN PERFORM public.conecta_mostrar_processo(conv, 'parecer', 'Cível', 'DF', NULL, NULL, 'Intruso mandando processo na conversa.', NULL, false, NULL);
+  EXCEPTION WHEN OTHERS THEN falhou := true; END;
+  IF NOT falhou THEN RAISE EXCEPTION 'FALHOU 25b: intruso mandou processo na conversa'; END IF;
+
+  -- 26. só o autor encerra; encerrado sai do mural
+  PERFORM set_config('request.jwt.claims', json_build_object('sub', t[10], 'role', 'authenticated')::text, true);
+  falhou := false;
+  BEGIN PERFORM public.conecta_encerrar_anuncio(an1);
+  EXCEPTION WHEN OTHERS THEN falhou := true; END;
+  IF NOT falhou THEN RAISE EXCEPTION 'FALHOU 26a: encerrou anúncio de outro'; END IF;
+  PERFORM set_config('request.jwt.claims', json_build_object('sub', t[11], 'role', 'authenticated')::text, true);
+  PERFORM public.conecta_encerrar_anuncio(an1);
+  PERFORM set_config('request.jwt.claims', json_build_object('sub', t[10], 'role', 'authenticated')::text, true);
+  SELECT count(*) INTO n FROM public.conecta_anuncios WHERE id = an1;
+  IF n <> 0 THEN RAISE EXCEPTION 'FALHOU 26b: anúncio encerrado continuou no mural'; END IF;
+
+  RAISE EXCEPTION 'TUDO CERTO (nada foi gravado): 26 regras conferidas';
 END $$;

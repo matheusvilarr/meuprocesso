@@ -178,6 +178,20 @@
     { id: 5, proposta_id: 'cp-2', autor: CID(1), criado_em: iso(0, '09:41:00'), texto: 'Combinado. Te ligo amanhã às 10h.' },
   ];
 
+  // Mural de parcerias: 3 anúncios de colegas e 1 da Helena (a tela nunca mostra parte nem cliente)
+  const conectaAnuncios = [
+    { id: 'an-1', autor: CID(4), tipo: 'audiencia', area: 'Trabalhista', uf: 'DF', cidade: 'Brasília', prazo: d(6), status: 'aberto', criado_em: iso(0, '07:40:00'),
+      descricao: 'Reclamação trabalhista de motorista contra transportadora, com audiência de instrução no TRT-10. Preciso de colega para a audiência presencial.',
+      numero: '0000841-27.2026.5.10.0004', classe: 'Ação Trabalhista - Rito Ordinário', orgao: 'TRT10 · 4ª Vara do Trabalho de Brasília', fase: 'Audiência de instrução marcada' },
+    { id: 'an-2', autor: CID(5), tipo: 'parecer', area: 'Família', uf: 'SP', status: 'aberto', criado_em: iso(-2, '16:05:00'),
+      descricao: 'Partilha com imóvel no DF e empresa familiar. Procuro colega com experiência em avaliação de quotas para um parecer antes da audiência.' },
+    { id: 'an-3', autor: CID(9), tipo: 'divido', area: 'Empresarial', uf: 'PR', cidade: 'Curitiba', status: 'aberto', criado_em: iso(-5, '11:20:00'),
+      descricao: 'Recuperação judicial de indústria de médio porte. Procuro colega em Brasília para acompanhar os recursos no STJ e dividir os honorários.',
+      fase: 'Plano aprovado, recursos pendentes' },
+    { id: 'an-h', autor: UID, tipo: 'assumo', area: 'Consumidor', uf: 'GO', cidade: 'Anápolis', status: 'aberto', criado_em: iso(-3, '09:00:00'),
+      descricao: 'Ação contra banco por descontos indevidos em aposentadoria. O cliente mora em Anápolis; procuro colega de lá para assumir a causa.' },
+  ];
+
   const tabelas = {
     processos, eventos, tarefas, honorarios, clientes,
     assinaturas: [{ escritorio_id: UID, plano: 'anual', status: 'ativo', data_expiracao: iso(240) }],
@@ -185,6 +199,7 @@
     documentos: [], tarefa_comentarios: [], solicitacoes_licenca: [], convites: [], fila_consulta_stj: [],
     conecta_config: [{ id: true, lancado_em: iso(-12) }], conecta_perfis: conectaPerfis,
     conecta_propostas: conectaPropostas, conecta_mensagens: conectaMensagens, conecta_bloqueios: [], conecta_denuncias: [],
+    conecta_anuncios: conectaAnuncios,
   };
   window.__dubla = { tabelas, hoje: d(0) };
 

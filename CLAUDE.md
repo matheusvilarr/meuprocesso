@@ -189,6 +189,7 @@ antiga em aberto — parcial e adiantado de vários meses são o mesmo gesto.
 | `error_log` | `error_log`, `erros_navegador` | Erros dos crons (service role) e da tela do advogado (origem `navegador`, só pela RPC `registrar_erro_navegador`, com limite); só admins leem |
 | `avisos_sistema` | `aviso_sistema` | Faixa no topo do dashboard escrita pelo admin (painel → "Aviso aos advogados"); 1 ativo por vez |
 | `conecta_perfis`, `conecta_config` | `conecta_juridico`, `conecta_perfil_automatico` | Conecta Jurídico: perfil do advogado na rede (criado sozinho no cadastro) e data de lançamento |
+| `conecta_anuncios` (+ `cartao`/`anuncio_id` em `conecta_mensagens`) | `conecta_mural` | Conecta: mural de parcerias (anúncio) e cartão do caso dentro da conversa |
 | `conecta_propostas`, `conecta_mensagens`, `conecta_bloqueios`, `conecta_denuncias` | `conecta_conversas`, `conecta_chat` | Conecta: conversa (linha de `conecta_propostas` com status `aceita` — nome histórico), mensagens, bloqueio e denúncia |
 
 Notas, comentários de processo e de cliente são editados por funções SQL atômicas
@@ -461,7 +462,7 @@ do escritório. Motivo: a API do DJEN limita/bloqueia por IP e região, e a Verc
 ## Conecta Jurídico (`js/conecta.js`, `css/conecta.css`, página `#page-conecta`)
 
 Rede de advogados dentro do sistema: perfil curto + vitrine dos colegas, para parceria entre advogados.
-No código: perfil, vitrine, conversa (chat), bloquear/denunciar e a aba "Conecta Jurídico"
+No código: perfil, vitrine, mural de parcerias, conversa (chat), bloquear/denunciar e a aba "Conecta Jurídico"
 do painel admin (`js/admin-conecta.js` → `api/admin.js?acao=conecta...` → `lib/conecta.js`). Regras (Matheus, 21/12/2026):
 - **Escondida até o lançamento:** o item do menu só aparece para admins enquanto `conecta_config.lancado_em`
   estiver vazio. Lançar = preencher essa data.
@@ -481,7 +482,14 @@ do painel admin (`js/admin-conecta.js` → `api/admin.js?acao=conecta...` → `l
   por dia** (decisão do Matheus); "Aceitando parcerias" desligado = não recebe conversa nova. No banco a conversa é uma
   linha de `conecta_propostas` com status `aceita` (área/tipo/texto só nas antigas); `conecta_propor/_responder/_cancelar`
   ficam no banco sem permissão. Mensagem, bloqueio e denúncia por RLS; só perfil **aprovado** escreve. Bloqueio vale nos
-  dois sentidos e o bloqueado não fica sabendo. Teste das regras (perfil automático, validação, conversa): `supabase/teste_conecta_conversas.sql` (não grava nada; contas falsas com OAB "ZZ", uma por conta, porque o banco recusa OAB repetida).
+  dois sentidos e o bloqueado não fica sabendo. Teste das regras (perfil automático, validação, conversa, mural): `supabase/teste_conecta_conversas.sql` (não grava nada; contas falsas com OAB "ZZ", uma por conta, porque o banco recusa OAB repetida).
+- **Mural de parcerias** (aba "Parcerias", `migration_conecta_mural.sql`, decisão de 22/12/2026): só validado vê e anuncia;
+  até 5 abertos (`conecta_anunciar`), sai do mural em 30 dias; "Tenho interesse" = `conecta_conversar(p_para, p_texto, p_anuncio)`
+  (chega mesmo com "Aceitando parcerias" desligado) e leva o cartão do anúncio. No chat, "Mostrar processo" =
+  `conecta_mostrar_processo`. O cartão é montado pelo banco (`conecta_cartao`): em sigilo = área, estado, tipo, descrição;
+  "mostrar" acrescenta número/classe/órgão **vindos do processo** (do advogado ou do escritório) — nunca partes; segredo de
+  justiça (`nivel_sigilo` > 0) não mostra. A fase é digitada pelo advogado (texto de andamento pode ter nome de parte).
+  Gravar cartão direto em `conecta_mensagens` não passa (GRANT por coluna). Admin tira anúncio do ar pela denúncia.
 - Tempo real: Supabase Realtime em `conecta_mensagens`/`conecta_propostas`; se o canal cair, a tela confere a cada 30 s.
 - E-mail: conversa nova sai na hora, com a 1ª mensagem (`api/email-transacional` `tipo: 'conecta-aviso'`, evento
   `conversa`, só quem abriu pede, até 10 min depois); mensagem não lida há 2h sai pelo cron de e-mail (`conectaLembretes`,

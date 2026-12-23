@@ -1,10 +1,11 @@
 // Conecta Jurídico — rede de advogados dentro do Meu Processo (página #page-conecta, css/conecta.css).
-// Perfil, vitrine dos colegas e conversa (chat) entre advogados.
-// As regras valem no banco (migration_conecta_juridico, _conversas, _perfil_automatico e _chat); a tela só acompanha:
+// Perfil, vitrine dos colegas, mural de parcerias e conversa (chat) entre advogados.
+// As regras valem no banco (migration_conecta_juridico, _conversas, _perfil_automatico, _chat e _mural); a tela só acompanha:
 //  - o menu só aparece para admins até conecta_config.lancado_em ser preenchido (lançamento);
 //  - toda conta com OAB já tem perfil e aparece na vitrine; sem validação da equipe, com o selo "Em validação";
 //  - nome, OAB e selos vêm do cadastro (função conecta_sincronizar), nunca do formulário;
-//  - conversa só entre perfis validados (status 'aprovado'), aberta pela função conecta_conversar.
+//  - conversa só entre perfis validados (status 'aprovado'), aberta pela função conecta_conversar;
+//  - anúncio e cartão de processo são montados pelo banco (conecta_cartao): número/classe/órgão só vêm do processo, nunca partes.
 'use strict';
 
 const CJ_AREAS = ['Cível', 'Trabalhista', 'Criminal', 'Família', 'Previdenciário', 'Tributário', 'Consumidor',
@@ -16,6 +17,7 @@ const CJ_PEDIDOS = { assumo: 'Assumir a causa', divido: 'Dividir a causa', audie
 const CJ_INSTANCIAS = ['1ª instância', 'Tribunais', 'Tribunais superiores'];
 const CJ_REDES = { google: ['ti-brand-google', 'Google'], linkedin: ['ti-brand-linkedin', 'LinkedIn'], instagram: ['ti-brand-instagram', 'Instagram'] };
 const CJ_LIMITES = { areas: 4, especialidades: 8, correspondente: 15 };
+const CJ_MAX_ANUNCIOS = 5; // o mesmo limite de conecta_anunciar
 const CJ_MOTIVOS_DENUNCIA = { spam: 'Propaganda ou spam', ofensa: 'Ofensa ou desrespeito', golpe: 'Golpe ou pedido de dinheiro', captacao: 'Captação indevida de clientela', outro: 'Outro motivo' };
 // Colunas que o advogado escreve (as mesmas do GRANT da migration)
 const CJ_CAMPOS = ['foto_url', 'cidade', 'uf', 'atende', 'correspondente', 'areas', 'especialidades', 'tipos',
@@ -25,7 +27,8 @@ const CJ_FOTO_OK = /^https:\/\/(ctsjhsdblallguftycqs\.supabase\.co\/storage\/v1\
 
 const CJ = { iniciado: false, lancado: false, carregado: false, aba: 'colegas', meu: null, form: null, colegas: [],
   filtros: { area: '', uf: '', tipo: '', nome: '' }, salvando: false, erro: '',
-  propostas: [], perfis: {}, bloqueados: new Set(), conversa: null, msgs: {}, canal: null, enviando: false, semConversas: false };
+  propostas: [], perfis: {}, bloqueados: new Set(), conversa: null, msgs: {}, canal: null, enviando: false, semConversas: false,
+  anuncios: [], meusAnuncios: [], interessados: {}, anFiltros: { area: '', uf: '', tipo: '' }, semMural: false };
 
 const cjNorm = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
 const cjMeta = () => window._user?.user_metadata || {};
@@ -71,6 +74,7 @@ async function conectaAbrir() {
     _supabase.from('conecta_perfis').select('*').eq('na_vitrine', true).eq('aparecer_busca', true).neq('status', 'suspenso')
       .neq('user_id', uid).order('criado_em', { ascending: false }).limit(500),
     cjCarregarConversas(),
+    cjCarregarMural(),
   ]);
   const erro = meu.error || colegas.error;
   if (erro) {
@@ -103,13 +107,13 @@ function cjRender() {
   const root = document.getElementById('cj-root');
   if (!root) return;
   if (!CJ.carregado) { root.innerHTML = '<div class="cj-vazio"><i class="ti ti-loader-2"></i>Carregando a Conecta Jurídico</div>'; return; }
-  const abas = [['colegas', 'ti-search', 'Encontrar colegas'], ['conversas', 'ti-messages', 'Conversas'], ['perfil', 'ti-user-circle', 'Meu perfil']];
+  const abas = [['colegas', 'ti-search', 'Encontrar colegas'], ['parcerias', 'ti-briefcase', 'Parcerias'], ['conversas', 'ti-messages', 'Conversas'], ['perfil', 'ti-user-circle', 'Meu perfil']];
   root.innerHTML = `
     ${CJ.lancado ? '' : '<div class="cj-info"><i class="ti ti-eye-off"></i><div>Antes do lançamento, só os admins veem a Conecta Jurídico.</div></div>'}
     ${cjFaixa()}
     <div class="cj-tabs" role="tablist">${abas.map(([k, ic, nome]) =>
       `<button class="cj-tab ${CJ.aba === k ? 'on' : ''}" role="tab" aria-selected="${CJ.aba === k}" onclick="cjAba('${k}')"><i class="ti ${ic}"></i>${nome}${k === 'conversas' ? '<span class="cj-n" id="cj-conv-n"></span>' : ''}</button>`).join('')}</div>
-    ${CJ.aba === 'perfil' ? cjTelaPerfil() : CJ.aba === 'conversas' ? cjTelaConversas() : cjTelaColegas()}`;
+    ${CJ.aba === 'perfil' ? cjTelaPerfil() : CJ.aba === 'conversas' ? cjTelaConversas() : CJ.aba === 'parcerias' ? cjTelaParcerias() : cjTelaColegas()}`;
   cjAtualizarContador();
   if (CJ.aba === 'conversas') cjDepoisDoPainel();
 }
@@ -422,6 +426,199 @@ async function cjSalvar() {
     : 'Perfil salvo. Complete seu cadastro para a equipe validar seu perfil.');
 }
 
+// ── parcerias: mural de anúncios ──
+// O advogado validado anuncia que procura parceria para um caso; o colega clica "Tenho interesse" e cai na conversa
+// com o cartão do anúncio. Em sigilo, só área, estado, tipo de ajuda e descrição; "mostrar" acrescenta número,
+// classe e órgão vindos do processo. Vence em 30 dias.
+const cjDiasRestantes = a => Math.max(1, 30 - Math.floor((Date.now() - new Date(a.criado_em)) / 864e5));
+
+async function cjCarregarMural() {
+  const uid = cjEu(), desde = new Date(Date.now() - 30 * 864e5).toISOString();
+  // shortcut: os 200 anúncios mais recentes, filtro na tela; paginar quando o mural passar disso
+  const [mural, meus] = await Promise.all([
+    _supabase.from('conecta_anuncios').select('*').eq('status', 'aberto').neq('autor', uid).gt('criado_em', desde).order('criado_em', { ascending: false }).limit(200),
+    _supabase.from('conecta_anuncios').select('*').eq('status', 'aberto').eq('autor', uid).gt('criado_em', desde).order('criado_em', { ascending: false }),
+  ]);
+  CJ.semMural = !!(mural.error || meus.error); // migration_conecta_mural.sql ainda não rodada
+  if (CJ.semMural) return;
+  CJ.anuncios = mural.data || [];
+  CJ.meusAnuncios = meus.data || [];
+  const ids = CJ.meusAnuncios.map(a => a.id);
+  const { data: msgs } = ids.length ? await _supabase.from('conecta_mensagens').select('anuncio_id, proposta_id').in('anuncio_id', ids) : { data: [] };
+  CJ.interessados = {};
+  (msgs || []).forEach(m => { (CJ.interessados[m.anuncio_id] ||= new Set()).add(m.proposta_id); });
+  await cjGarantirPerfis(CJ.anuncios.map(a => a.autor));
+}
+
+function cjTelaParcerias() {
+  if (CJ.semMural) return '<div class="cj-vazio"><i class="ti ti-briefcase"></i>O mural de parcerias ainda não está disponível.</div>';
+  const intro = '<p class="cj-intro">Anuncie que procura parceria para um caso, ou ajude um colega que está procurando. O nome do cliente nunca aparece.</p>';
+  if (CJ.meu?.status !== 'aprovado') return `${intro}<div class="cj-vazio"><i class="ti ti-lock"></i>Os anúncios aparecem só para advogados validados.<br>Depois que a equipe validar seu perfil, você vê e anuncia aqui.</div>`;
+  const cheio = CJ.meusAnuncios.length >= CJ_MAX_ANUNCIOS;
+  const f = CJ.anFiltros, opt = (v, t, sel) => `<option value="${_esc(v)}" ${sel === v ? 'selected' : ''}>${_esc(t)}</option>`;
+  return `
+  <div class="cj-mural-topo">${intro}
+    <button class="btn-primary" onclick="cjAnuncioForm()" ${cheio ? `disabled title="Você já tem ${CJ_MAX_ANUNCIOS} anúncios abertos"` : ''}><i class="ti ti-plus"></i> Anunciar parceria</button></div>
+  ${CJ.meusAnuncios.length ? `<div class="cj-grupo">Seus anúncios<span class="n">${CJ.meusAnuncios.length} de ${CJ_MAX_ANUNCIOS} abertos</span></div>
+    <div class="cj-an-grid">${CJ.meusAnuncios.map(cjMeuAnuncio).join('')}</div>` : ''}
+  <div class="cj-grupo">Colegas procurando parceria<span class="n">${CJ.anuncios.length}</span></div>
+  <div class="cj-filtros">
+    <select aria-label="Área" onchange="cjFiltrarMural('area', this.value)">${opt('', 'Todas as áreas', f.area)}${CJ_AREAS.map(a => opt(a, a, f.area)).join('')}</select>
+    <select aria-label="Estado" onchange="cjFiltrarMural('uf', this.value)">${opt('', 'Todos os estados', f.uf)}${_UFS.map(u => opt(u, u, f.uf)).join('')}</select>
+    <select aria-label="Tipo de ajuda" onchange="cjFiltrarMural('tipo', this.value)">${opt('', 'Qualquer ajuda', f.tipo)}${Object.entries(CJ_PEDIDOS).map(([k, t]) => opt(k, t, f.tipo)).join('')}</select>
+  </div>
+  <div id="cj-mural">${cjMural()}</div>`;
+}
+function cjFiltrarMural(k, v) { CJ.anFiltros[k] = v; document.getElementById('cj-mural').innerHTML = cjMural(); }
+
+function cjMural() {
+  const f = CJ.anFiltros;
+  const lista = CJ.anuncios.filter(a => !CJ.bloqueados.has(a.autor) && (!f.area || a.area === f.area) && (!f.uf || a.uf === f.uf) && (!f.tipo || a.tipo === f.tipo));
+  if (!lista.length) return `<div class="cj-vazio"><i class="ti ti-briefcase"></i>${CJ.anuncios.length ? 'Nenhum anúncio com esse filtro.' : 'Nenhum colega anunciou ainda. Seja o primeiro.'}</div>`;
+  return `<div class="cj-an-grid">${lista.map(cjAnuncioCard).join('')}</div>`;
+}
+
+// O caso: o mesmo desenho no mural, no "Tenho interesse" e no cartão dentro da conversa
+function cjCasoHtml(x) {
+  const prazo = x.prazo ? new Date(x.prazo + 'T12:00').toLocaleDateString('pt-BR') : '';
+  return `<div class="cj-caso">
+    <div class="cj-caso-t">${CJ_PEDIDOS[x.tipo] || ''}<span class="cj-chip">${_esc(x.area)}</span></div>
+    <div class="cj-meta"><i class="ti ti-map-pin"></i>${x.cidade ? `${_esc(x.cidade)}–` : ''}${_esc(x.uf)}${prazo ? ` · <b class="cj-prazo">prazo até ${prazo}</b>` : ''}</div>
+    <div class="cj-caso-txt">${_esc(x.descricao)}</div>
+    ${x.numero
+      ? `<div class="cj-caso-proc"><span class="cj-oab">${_esc(x.numero)}</span><span>${[x.classe, x.orgao].filter(Boolean).map(_esc).join(' · ')}</span></div>`
+      : '<div class="cj-meta"><i class="ti ti-lock"></i>Número do processo não divulgado</div>'}
+    ${x.fase ? `<div class="cj-meta">Fase: ${_esc(x.fase)}</div>` : ''}
+  </div>`;
+}
+
+function cjAnuncioCard(a) {
+  const p = CJ.perfis[a.autor] || {};
+  const autor = `${cjAvatar(p.foto_url, 32)}<span class="txt"><span class="nome">${_esc(p.nome || 'Colega validado')}</span><span class="cj-oab">${p.oab ? `OAB/${_esc(cjOabTexto(p.oab))} · ` : ''}${cjDia(new Date(a.criado_em), true)}</span></span>`;
+  const naVitrine = CJ.colegas.some(x => x.user_id === a.autor);
+  return `<div class="cj-an">
+    ${cjCasoHtml(a)}
+    <div class="cj-an-foot">
+      ${naVitrine ? `<button class="cj-an-autor" onclick="cjAbrirPerfil('${_jsArg(a.autor)}')">${autor}</button>` : `<span class="cj-an-autor">${autor}</span>`}
+      <span class="acoes"><button class="cj-icone-btn" onclick="cjDenunciarAbrir('${_jsArg(a.id)}', true)" title="Denunciar anúncio" aria-label="Denunciar anúncio"><i class="ti ti-flag"></i></button>
+        <button class="btn-primary" onclick="cjInteresseAbrir('${_jsArg(a.id)}')">Tenho interesse</button></span>
+    </div></div>`;
+}
+
+function cjMeuAnuncio(a) {
+  const n = CJ.interessados[a.id]?.size || 0, dias = cjDiasRestantes(a);
+  return `<div class="cj-an meu">
+    ${cjCasoHtml(a)}
+    <div class="cj-an-foot">
+      <span class="cj-meta">${n ? `${n} interessado${n > 1 ? 's' : ''}` : 'Nenhum interessado ainda'} · sai do mural em ${dias} dia${dias > 1 ? 's' : ''}</span>
+      <span class="acoes">${n ? `<button class="cj-link" onclick="cjAba('conversas')">Ver conversas</button>` : ''}
+        <button class="btn-secondary" onclick="cjEncerrarAnuncio('${_jsArg(a.id)}')">Encerrar</button></span>
+    </div></div>`;
+}
+
+async function cjEncerrarAnuncio(id) {
+  if (!(await _confirmar('O anúncio sai do mural. As conversas que ele abriu continuam.', 'Encerrar anúncio?', { textoOk: 'Encerrar' }))) return;
+  const { error } = await _supabase.rpc('conecta_encerrar_anuncio', { p_id: id });
+  if (error) return showToast(`Não deu: ${error.message}`, 'error');
+  CJ.meusAnuncios = CJ.meusAnuncios.filter(a => a.id !== id);
+  cjRender();
+  showToast('Anúncio encerrado.');
+}
+
+function cjInteresseAbrir(id) {
+  const a = CJ.anuncios.find(x => x.id === id);
+  if (!a) return;
+  const primeiro = _esc((CJ.perfis[a.autor]?.nome || 'o colega').split(' ')[0]);
+  cjModal(`
+    <div class="cj-modal-h">Tenho interesse<button class="cj-icone-btn" onclick="cjFecharModal()" aria-label="Fechar"><i class="ti ti-x"></i></button></div>
+    <div class="cj-modal-b">
+      <div class="cj-an estatico">${cjCasoHtml(a)}</div>
+      <label class="cj-lbl" for="cj-c-texto" style="margin-top:20px">Sua mensagem para ${primeiro}</label>
+      <textarea class="cj-in" id="cj-c-texto" maxlength="2000" placeholder="Ex.: Atuo nessa área há 8 anos e consigo fazer a audiência. Podemos conversar sobre os detalhes?"></textarea>
+      <span class="cj-erro" id="cj-c-erro" role="alert"></span>
+    </div>
+    <div class="cj-modal-f"><span class="cj-meta" style="margin-right:auto">O anúncio vai junto na conversa.</span>
+      <button class="btn-secondary" onclick="cjFecharModal()">Cancelar</button>
+      <button class="btn-primary" id="cj-c-enviar" onclick="cjConversarEnviar('${_jsArg(a.autor)}', '${_jsArg(a.id)}')"><i class="ti ti-send"></i> Enviar</button></div>`);
+  document.getElementById('cj-c-texto').focus();
+}
+
+// Formulário do caso: anunciar no mural, ou (com conversa) mostrar o processo dentro do chat
+function cjAnuncioForm(conversa = '') {
+  const procs = (window._processosDB || []).filter(p => !p.arquivado);
+  const uf = CJ.meu?.uf || cjUfDaOab();
+  cjModal(`
+    <div class="cj-modal-h">${conversa ? 'Mostrar um processo na conversa' : 'Anunciar parceria'}<button class="cj-icone-btn" onclick="cjFecharModal()" aria-label="Fechar"><i class="ti ti-x"></i></button></div>
+    <div class="cj-modal-b">
+      <div class="cj-campo"><label class="cj-lbl" for="cj-a-proc">Processo</label>
+        <select class="cj-in" id="cj-a-proc" onchange="cjAnuncioProcesso(this.value)"><option value="">Caso sem processo cadastrado</option>
+          ${procs.map(p => `<option value="${_esc(p.id)}">${_esc(p.apelido || p.nome || 'Processo')}${p.numero ? ` · ${_esc(p.numero)}` : ''}</option>`).join('')}</select></div>
+      <fieldset class="cj-radios"><legend class="cj-lbl">Você procura alguém para</legend>
+        ${Object.entries(CJ_PEDIDOS).map(([k, t], i) => `<label><input type="radio" name="cj-a-tipo" value="${k}" ${i ? '' : 'checked'}>${t}</label>`).join('')}</fieldset>
+      <div class="cj-linha cj-campo">
+        <div><label class="cj-lbl" for="cj-a-area">Área</label><select class="cj-in" id="cj-a-area"><option value="">Escolha</option>${CJ_AREAS.map(a => `<option>${a}</option>`).join('')}</select></div>
+        <div><label class="cj-lbl" for="cj-a-uf">Estado</label><select class="cj-in" id="cj-a-uf">${_UFS.map(u => `<option ${u === uf ? 'selected' : ''}>${u}</option>`).join('')}</select></div>
+      </div>
+      <div class="cj-linha cj-campo">
+        <div><label class="cj-lbl" for="cj-a-cidade">Cidade <small>opcional</small></label><input class="cj-in" id="cj-a-cidade" maxlength="80"></div>
+        <div><label class="cj-lbl" for="cj-a-prazo">Prazo <small>opcional</small></label><input class="cj-in" id="cj-a-prazo" type="date"></div>
+      </div>
+      <div class="cj-campo"><label class="cj-lbl" for="cj-a-desc">O que você precisa <small>sem nome nem dados do cliente</small></label>
+        <textarea class="cj-in" id="cj-a-desc" maxlength="600" placeholder="Ex.: Ação de cobrança contra empresa de Goiânia. Preciso de alguém para a audiência de conciliação e para acompanhar até a sentença." oninput="document.getElementById('cj-a-desc-n').textContent=this.value.length+'/600'"></textarea>
+        <div class="cj-contador" id="cj-a-desc-n">0/600</div></div>
+      <div class="cj-campo"><label class="cj-lbl" for="cj-a-fase">Fase do processo <small>opcional</small></label>
+        <input class="cj-in" id="cj-a-fase" maxlength="120" placeholder="Ex.: Aguardando audiência de instrução"></div>
+      <label class="cj-switch"><input type="checkbox" id="cj-a-mostrar" disabled><span>Mostrar número, classe e tribunal<small id="cj-a-mostrar-nota">Escolha um processo para poder mostrar.</small></span></label>
+      <span class="cj-erro" id="cj-a-erro" role="alert"></span>
+    </div>
+    <div class="cj-modal-f"><span class="cj-meta" style="margin-right:auto">Nome das partes nunca aparece.</span>
+      <button class="btn-secondary" onclick="cjFecharModal()">Cancelar</button>
+      <button class="btn-primary" id="cj-a-enviar" onclick="cjAnuncioEnviar('${_jsArg(conversa)}')">${conversa ? 'Enviar na conversa' : 'Publicar anúncio'}</button></div>`);
+}
+
+// Escolheu um processo: sugere área e estado; segredo de justiça não pode ser mostrado.
+// A fase fica para o advogado escrever: o texto do andamento pode trazer nome de parte.
+function cjAnuncioProcesso(id) {
+  const p = (window._processosDB || []).find(x => x.id === id);
+  const mostrar = document.getElementById('cj-a-mostrar'), sigilo = Number(p?.nivel_sigilo) > 0;
+  mostrar.disabled = !p || sigilo;
+  if (mostrar.disabled) mostrar.checked = false;
+  document.getElementById('cj-a-mostrar-nota').textContent = !p ? 'Escolha um processo para poder mostrar.'
+    : sigilo ? 'Processo em segredo de justiça: só dá para anunciar em sigilo.' : 'Desligado, o anúncio fica em sigilo.';
+  if (!p) return;
+  if (CJ_AREAS.includes(p.area)) document.getElementById('cj-a-area').value = p.area;
+  const tj = /^TJ(DFT|[A-Z]{2})$/.exec(p.tribunal || '');
+  if (tj) document.getElementById('cj-a-uf').value = tj[1] === 'DFT' ? 'DF' : tj[1];
+}
+
+async function cjAnuncioEnviar(conversa) {
+  const v = id => document.getElementById(id).value.trim();
+  const erro = document.getElementById('cj-a-erro'), btn = document.getElementById('cj-a-enviar');
+  const args = { p_tipo: document.querySelector('input[name="cj-a-tipo"]:checked')?.value, p_area: v('cj-a-area'), p_uf: v('cj-a-uf'),
+    p_cidade: v('cj-a-cidade') || null, p_prazo: v('cj-a-prazo') || null, p_descricao: v('cj-a-desc'),
+    p_processo: v('cj-a-proc') || null, p_mostrar: document.getElementById('cj-a-mostrar').checked, p_fase: v('cj-a-fase') || null };
+  erro.textContent = '';
+  if (!args.p_area) { erro.textContent = 'Escolha a área.'; return; }
+  if (args.p_descricao.length < 20) { erro.textContent = 'Descreva o caso em pelo menos 20 letras.'; return; }
+  btn.disabled = true;
+  const { error } = conversa
+    ? await _supabase.rpc('conecta_mostrar_processo', { p_conversa: conversa, ...args })
+    : await _supabase.rpc('conecta_anunciar', args);
+  btn.disabled = false;
+  if (error) { erro.textContent = error.message.replace(/^PERFIL: /, ''); return; }
+  cjFecharModal();
+  if (conversa) {
+    await cjCarregarMensagens(conversa);
+    cjRedesenharConversas();
+    const box = document.getElementById('cj-msgs');
+    if (box) box.scrollTop = box.scrollHeight;
+    return;
+  }
+  await cjCarregarMural();
+  cjRender();
+  showToast('Anúncio publicado. Ele fica no mural por 30 dias.', 'success');
+}
+
 // ── conversas ──
 // Conversa direta entre colegas validados. No banco, cada conversa é uma linha de conecta_propostas com status
 // 'aceita' (nome histórico: a 1ª versão tinha proposta com aceite); área, tipo e texto só nas conversas antigas.
@@ -584,6 +781,7 @@ function cjPainel(c) {
       : `<div class="cj-escrever">
           <div class="cj-cuidado"><i class="ti ti-shield-lock"></i>Evite dados sensíveis do cliente aqui. Para trabalhar no processo, use Parceiros.</div>
           <div class="cj-escrever-linha">
+            ${CJ.semMural ? '' : `<button class="cj-icone-btn cj-anexar" onclick="cjAnuncioForm('${_jsArg(c.id)}')" title="Mostrar um processo" aria-label="Mostrar um processo"><i class="ti ti-file-text"></i></button>`}
             <textarea class="cj-in" id="cj-texto" rows="1" maxlength="2000" placeholder="Escreva uma mensagem" aria-label="Mensagem"
               onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();cjEnviar()}" oninput="this.style.height='auto';this.style.height=Math.min(this.scrollHeight,160)+'px'"></textarea>
             <button class="btn-primary" onclick="cjEnviar()" aria-label="Enviar"><i class="ti ti-send"></i></button>
@@ -603,7 +801,9 @@ function cjMensagensHtml(c) {
     const sep = k !== dia ? `<div class="cj-dia">${cjDia(d)}</div>` : '';
     dia = k;
     const lida = m === ultimaMinha && visto && new Date(visto) >= d ? ' · visto' : '';
-    return `${sep}<div class="cj-msg ${m.autor === cjEu() ? 'minha' : ''}"><div class="bolha">${_esc(m.texto)}</div><div class="hora">${cjHora(d)}${lida}</div></div>`;
+    const cartao = m.cartao ? `<div class="cj-msg-cartao"><div class="rot">${m.cartao.de === 'anuncio' ? 'Sobre o anúncio' : 'Processo'}</div>${cjCasoHtml(m.cartao)}</div>` : '';
+    const bolha = m.cartao?.de === 'processo' ? '' : `<div class="bolha">${_esc(m.texto)}</div>`;
+    return `${sep}<div class="cj-msg ${m.autor === cjEu() ? 'minha' : ''}">${cartao}${bolha}<div class="hora">${cjHora(d)}${lida}</div></div>`;
   }).join('');
 }
 
@@ -663,12 +863,14 @@ async function cjBloquear(id, bloquear) {
   showToast(bloquear ? `${nome} foi bloqueado.` : `${nome} foi desbloqueado.`);
 }
 
-function cjDenunciarAbrir(id) {
-  const c = CJ.propostas.find(x => x.id === id), p = CJ.perfis[cjOutro(c)] || {};
+// id = conversa, ou anúncio quando anuncio = true
+const cjDenunciado = (id, anuncio) => anuncio ? CJ.anuncios.find(a => a.id === id)?.autor : cjOutro(CJ.propostas.find(x => x.id === id));
+function cjDenunciarAbrir(id, anuncio = false) {
+  const p = CJ.perfis[cjDenunciado(id, anuncio)] || {};
   cjModal(`
     <div class="cj-modal-h">Denunciar ${_esc((p.nome || 'colega').split(' ')[0])}<button class="cj-icone-btn" onclick="cjFecharModal()" aria-label="Fechar"><i class="ti ti-x"></i></button></div>
     <div class="cj-modal-b">
-      <p class="cj-intro">A equipe do Meu Processo lê as mensagens desta conversa para decidir. ${_esc((p.nome || 'O colega').split(' ')[0])} não fica sabendo quem denunciou.</p>
+      <p class="cj-intro">A equipe do Meu Processo ${anuncio ? 'vê este anúncio' : 'lê as mensagens desta conversa'} para decidir. ${_esc((p.nome || 'O colega').split(' ')[0])} não fica sabendo quem denunciou.</p>
       <fieldset class="cj-radios"><legend class="cj-lbl">Motivo</legend>
         ${Object.entries(CJ_MOTIVOS_DENUNCIA).map(([k, t], i) => `<label><input type="radio" name="cj-den-motivo" value="${k}" ${i ? '' : 'checked'}>${t}</label>`).join('')}
       </fieldset>
@@ -676,13 +878,13 @@ function cjDenunciarAbrir(id) {
       <textarea class="cj-in" id="cj-den-texto" maxlength="600"></textarea>
     </div>
     <div class="cj-modal-f"><button class="btn-secondary" onclick="cjFecharModal()">Cancelar</button>
-      <button class="btn-primary" onclick="cjDenunciar('${_jsArg(id)}')">Enviar denúncia</button></div>`);
+      <button class="btn-primary" onclick="cjDenunciar('${_jsArg(id)}', ${anuncio})">Enviar denúncia</button></div>`);
 }
-async function cjDenunciar(id) {
-  const c = CJ.propostas.find(x => x.id === id);
+async function cjDenunciar(id, anuncio) {
   const motivo = document.querySelector('input[name="cj-den-motivo"]:checked')?.value || 'outro';
   const texto = document.getElementById('cj-den-texto').value.trim() || null;
-  const { error } = await _supabase.from('conecta_denuncias').insert({ quem: cjEu(), denunciado: cjOutro(c), proposta_id: id, motivo, texto });
+  const { error } = await _supabase.from('conecta_denuncias').insert({ quem: cjEu(), denunciado: cjDenunciado(id, anuncio),
+    [anuncio ? 'anuncio_id' : 'proposta_id']: id, motivo, texto });
   if (error) return showToast(`Não deu para enviar: ${error.message}`, 'error');
   cjFecharModal();
   showToast('Denúncia enviada. A equipe do Meu Processo vai analisar.', 'success');
@@ -723,16 +925,18 @@ function cjConversarAbrir(id) {
   document.getElementById('cj-c-texto').focus();
 }
 
-async function cjConversarEnviar(id) {
+async function cjConversarEnviar(id, anuncio) {
   const texto = document.getElementById('cj-c-texto').value.trim();
   const erro = document.getElementById('cj-c-erro'), btn = document.getElementById('cj-c-enviar');
   if (!texto) { erro.textContent = 'Escreva a mensagem.'; return; }
   btn.disabled = true;
-  const { data: conversaId, error } = await _supabase.rpc('conecta_conversar', { p_para: id, p_texto: texto });
+  // p_anuncio só quando há anúncio: sem ele a chamada vale também antes da migration do mural
+  const { data: conversaId, error } = await _supabase.rpc('conecta_conversar', { p_para: id, p_texto: texto, ...(anuncio && { p_anuncio: anuncio }) });
   btn.disabled = false;
   if (error) { erro.textContent = error.message.replace(/^PERFIL: /, ''); return; }
   cjFecharModal();
   cjAvisarPorEmail('conversa', conversaId);
+  delete CJ.msgs[conversaId]; // a conversa pode já existir: recarrega com o cartão do anúncio
   await cjCarregarConversas();
   cjAbrirConversa(conversaId);
 }
