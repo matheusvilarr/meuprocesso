@@ -3,7 +3,7 @@
 'use strict';
 
 let _cjAdm = null;
-const CJA_STATUS = { em_analise: 'Aguardando aprovação', ajuste: 'Ajuste pedido', aprovado: 'Publicado', suspenso: 'Suspenso', rascunho: 'Rascunho' };
+const CJA_STATUS = { em_analise: 'Aguardando validação', ajuste: 'Ajuste pedido', aprovado: 'Validado', suspenso: 'Suspenso', rascunho: 'Cadastro incompleto' };
 const CJA_MOTIVOS = { spam: 'Propaganda ou spam', ofensa: 'Ofensa ou desrespeito', golpe: 'Golpe ou pedido de dinheiro', captacao: 'Captação indevida de clientela', outro: 'Outro motivo' };
 const cjaData = iso => iso ? new Date(iso).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '—';
 
@@ -29,17 +29,17 @@ function renderConectaAdmin() {
   const nome = Object.fromEntries(d.perfis.map(p => [p.user_id, p.nome || '(sem nome)']));
   const fila = d.perfis.filter(p => p.status === 'em_analise');
   const abertas = d.denuncias.filter(x => x.status === 'aberta');
-  const publicados = d.perfis.filter(p => p.status === 'aprovado').length;
+  const validados = d.perfis.filter(p => p.status === 'aprovado').length;
   const badge = document.getElementById('badge-conecta-adm');
   if (badge) { badge.textContent = fila.length + abertas.length || ''; badge.style.display = fila.length + abertas.length ? 'inline-block' : 'none'; }
 
   const l = d.lancamento || {};
   const lancamento = d.lancado_em
-    ? `<p style="margin:0 0 8px;">Lançada em <b>${cjaData(d.lancado_em)}</b>. Todos os advogados veem a Conecta no menu; conta criada depois disso passa pela aprovação.</p>`
-    : `<p style="margin:0 0 8px;"><b>Ainda escondida:</b> só os administradores veem a Conecta no menu. Ao lançar, ela aparece para todos, e quem já tem conta entra sem aprovação.</p>
+    ? `<p style="margin:0 0 8px;">Lançada em <b>${cjaData(d.lancado_em)}</b>. Todos os advogados veem a Conecta no menu.</p>`
+    : `<p style="margin:0 0 8px;"><b>Ainda escondida:</b> só os administradores veem a Conecta no menu. Cada advogado com OAB já tem perfil; ao lançar, quem a equipe ainda não validou aparece como "Em validação" e não conversa até ser validado.</p>
        <button class="adm-btn-primary" onclick="cjaLancar()"><i class="ti ti-rocket"></i> Lançar para todos</button>`;
   const email = l.erro ? `<p style="color:#c0392b;">Não deu para contar o público do e-mail: ${esc(l.erro)}</p>`
-    : `<p style="margin:12px 0 8px;">E-mail de lançamento: <b>${l.ja_receberam ?? 0}</b> já receberam, <b>${l.faltam ?? 0}</b> ainda não (advogados com e-mail confirmado, acesso ao sistema e sem perfil publicado). Sai no máximo 40 por vez, respeitando a cota de 100 e-mails por dia.</p>
+    : `<p style="margin:12px 0 8px;">E-mail de lançamento: <b>${l.ja_receberam ?? 0}</b> já receberam, <b>${l.faltam ?? 0}</b> ainda não (advogados com e-mail confirmado e acesso ao sistema; o texto muda para quem já foi validado). Sai no máximo 40 por vez, respeitando a cota de 100 e-mails por dia.</p>
        <button class="adm-btn-secondary" onclick="cjaEmailLancamento()" ${!d.lancado_em || !l.faltam ? 'disabled' : ''}><i class="ti ti-mail"></i> Enviar e-mail de lançamento</button>
        ${!d.lancado_em ? '<span style="font-size:12px;color:#6b7280;margin-left:8px;">Primeiro lance a Conecta.</span>' : ''}`;
 
@@ -51,10 +51,10 @@ function renderConectaAdmin() {
       <td>${cjaData(p.enviado_em)}</td>
       <td>${acoes(p)}</td></tr>`;
   const btn = (p, op, txt, classe = '') => `<button class="adm-btn-small ${classe}" onclick="cjaPerfil('${esc(p.user_id)}', '${op}')">${txt}</button>`;
-  const acoesFila = p => `${btn(p, 'aprovar', 'Aprovar', 'ok')} ${btn(p, 'ajuste', 'Pedir ajuste')} ${btn(p, 'suspender', 'Suspender', 'danger')}`;
+  const acoesFila = p => `${btn(p, 'aprovar', 'Validar', 'ok')} ${btn(p, 'ajuste', 'Pedir ajuste')} ${btn(p, 'suspender', 'Suspender', 'danger')}`;
   const acoesTodos = p => p.status === 'suspenso' ? btn(p, 'reativar', 'Reativar', 'ok')
-    : p.status === 'aprovado' ? btn(p, 'suspender', 'Suspender', 'danger') : p.status === 'em_analise' ? acoesFila(p) : '';
-  const cabecalho = '<tr><th>Advogado</th><th>Cidade</th><th>Áreas e frase</th><th>Situação</th><th>Enviado em</th><th></th></tr>';
+    : p.status === 'em_analise' ? acoesFila(p) : btn(p, 'suspender', 'Suspender', 'danger');
+  const cabecalho = '<tr><th>Advogado</th><th>Cidade</th><th>Áreas e frase</th><th>Situação</th><th>Entrou na fila</th><th></th></tr>';
 
   const denuncia = x => {
     const conv = d.conversas?.[x.proposta_id];
@@ -72,8 +72,8 @@ function renderConectaAdmin() {
 
   document.getElementById('cja-wrap').innerHTML = `
     <div class="sync-stats-row">
-      <div class="sync-stat sync-stat-blue"><span class="sync-stat-val">${publicados}</span><span class="sync-stat-lbl">Perfis publicados</span></div>
-      <div class="sync-stat ${fila.length ? 'sync-stat-orange' : ''}"><span class="sync-stat-val">${fila.length}</span><span class="sync-stat-lbl">Aguardando aprovação</span></div>
+      <div class="sync-stat sync-stat-blue"><span class="sync-stat-val">${validados}</span><span class="sync-stat-lbl">Perfis validados</span></div>
+      <div class="sync-stat ${fila.length ? 'sync-stat-orange' : ''}"><span class="sync-stat-val">${fila.length}</span><span class="sync-stat-lbl">Aguardando validação</span></div>
       <div class="sync-stat ${abertas.length ? 'sync-stat-orange' : ''}"><span class="sync-stat-val">${abertas.length}</span><span class="sync-stat-lbl">Denúncias abertas</span></div>
       <div class="sync-stat"><span class="sync-stat-val">${n.propostas ?? 0}</span><span class="sync-stat-lbl">Propostas</span></div>
       <div class="sync-stat"><span class="sync-stat-val">${n.aceitas ?? 0}</span><span class="sync-stat-lbl">Aceitas</span></div>
@@ -82,8 +82,8 @@ function renderConectaAdmin() {
     <div style="margin-top:24px;font-size:14px;line-height:1.6;">
       <h3 style="font-size:15px;margin:0 0 8px;">Lançamento</h3>${lancamento}${email}
     </div>
-    <h3 style="font-size:15px;margin:28px 0 4px;">Aguardando aprovação${fila.length ? ` (${fila.length})` : ''}</h3>
-    <p style="font-size:12px;color:#6b7280;margin:0 0 12px;">Confira se a foto é do rosto, se o nome bate com a OAB no CNA e se a frase não promete resultado. O advogado recebe e-mail ao ser aprovado ou quando você pede ajuste.</p>
+    <h3 style="font-size:15px;margin:28px 0 4px;">Aguardando validação${fila.length ? ` (${fila.length})` : ''}</h3>
+    <p style="font-size:12px;color:#6b7280;margin:0 0 12px;">Confira no CNA se o nome bate com a OAB. Se o perfil já tiver foto e frase: foto do rosto, frase sem promessa de resultado. Depois do lançamento, o advogado recebe e-mail ao ser validado ou quando você pede ajuste; antes, a validação vai junto no e-mail de lançamento.</p>
     ${fila.length ? `<div class="adm-table-wrap"><table class="adm-table">${cabecalho}${fila.map(p => linhaPerfil(p, acoesFila)).join('')}</table></div>` : '<p style="color:#9f9f98;">Ninguém esperando.</p>'}
     <h3 style="font-size:15px;margin:28px 0 12px;">Denúncias abertas${abertas.length ? ` (${abertas.length})` : ''}</h3>
     ${abertas.length ? abertas.map(denuncia).join('') : '<p style="color:#9f9f98;">Nenhuma denúncia aberta.</p>'}
@@ -113,7 +113,7 @@ async function cjaDenuncia(id, op) {
 }
 
 async function cjaLancar() {
-  if (!confirm('Lançar a Conecta Jurídico para todos os advogados?\n\nO menu aparece para todo mundo, e quem já tem conta entra sem aprovação. Contas criadas a partir de agora passam pela aprovação. Isto não tem volta pelo painel.')) return;
+  if (!confirm('Lançar a Conecta Jurídico para todos os advogados?\n\nO menu aparece para todo mundo. Quem a equipe ainda não validou aparece como "Em validação" e só conversa depois de validado. Isto não tem volta pelo painel.')) return;
   const r = await chamarAdmin('conecta-lancar', {});
   if (r.erro) return alert(r.erro);
   carregarConectaAdmin();

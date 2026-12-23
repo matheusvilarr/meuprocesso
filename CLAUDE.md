@@ -188,7 +188,7 @@ antiga em aberto — parcial e adiantado de vários meses são o mesmo gesto.
 | `notif_log` | `notif_log` | Evita e-mail repetido no mesmo dia |
 | `error_log` | `error_log`, `erros_navegador` | Erros dos crons (service role) e da tela do advogado (origem `navegador`, só pela RPC `registrar_erro_navegador`, com limite); só admins leem |
 | `avisos_sistema` | `aviso_sistema` | Faixa no topo do dashboard escrita pelo admin (painel → "Aviso aos advogados"); 1 ativo por vez |
-| `conecta_perfis`, `conecta_config` | `conecta_juridico` | Conecta Jurídico: perfil do advogado na rede e data de lançamento |
+| `conecta_perfis`, `conecta_config` | `conecta_juridico`, `conecta_perfil_automatico` | Conecta Jurídico: perfil do advogado na rede (criado sozinho no cadastro) e data de lançamento |
 | `conecta_propostas`, `conecta_mensagens`, `conecta_bloqueios`, `conecta_denuncias` | `conecta_conversas` | Conecta: proposta de parceria (aceita = conversa), chat, bloqueio e denúncia |
 
 Notas, comentários de processo e de cliente são editados por funções SQL atômicas
@@ -465,18 +465,22 @@ No código: perfil, vitrine, proposta de parceria, conversa (chat), bloquear/den
 do painel admin (`js/admin-conecta.js` → `api/admin.js?acao=conecta...` → `lib/conecta.js`). Regras (Matheus, 21/12/2026):
 - **Escondida até o lançamento:** o item do menu só aparece para admins enquanto `conecta_config.lancado_em`
   estiver vazio. Lançar = preencher essa data.
-- Quem já tinha conta no lançamento entra **pré-aprovado** (publica e já aparece); conta criada depois passa
-  pela aprovação da equipe. Decisão em `conecta_publicar_perfil()`, no banco.
-- Qualquer advogado logado **vê** os perfis aprovados; para publicar o seu (e, nas próximas etapas, propor
-  parceria e conversar) precisa do cadastro completo — a mesma regra de `_pendenciasCadastro`, repetida na função
-  SQL (mudar nas duas).
+- **Perfil automático** (`migration_conecta_perfil_automatico.sql`, decisão de 22/12/2026): toda conta com OAB ganha
+  o perfil sozinha — gatilho `conecta_perfil_do_cadastro_trg` em `auth.users` chama `conecta_sincronizar(uid)`, que
+  copia nome/OAB/selos do cadastro e acerta a situação. O gatilho **nunca** pode travar cadastro/login (erro vira aviso).
+  Situação: `rascunho` = cadastro incompleto · `em_analise` = esperando a equipe validar · `aprovado` = validado.
+  Trocar de OAB depois de validado volta para `em_analise`. Acabou o pré-aprovado.
+- Vitrine: quem tem OAB, nome e e-mail confirmado (`na_vitrine`, calculada pelo banco), menos suspenso; quem não foi
+  validado aparece com o selo "Em validação" e sem botão de proposta. Antes do lançamento só os admins veem os perfis
+  (regra na policy). Foto só depois que o advogado salva o perfil. Cadastro completo = `_pendenciasCadastro` =
+  `conecta_sincronizar` (SQL) = `faltaNoCadastro` (lib/conecta.js) — mudar nas três.
 - Nome, OAB e selos (Google/LinkedIn = login com essa conta) vêm do cadastro; o advogado só grava as colunas do
   GRANT da migration. Salvar é inserir-ou-atualizar, não upsert (o UPDATE não pode tocar `user_id`).
 - **Proposta e conversa** (`migration_conecta_conversas.sql`): proposta aceita vira conversa. Toda escrita passa por
   função do banco (`conecta_propor`, `_responder`, `_cancelar`, `_marcar_visto`) ou por RLS (mensagem, bloqueio,
   denúncia): só perfil **aprovado** propõe/aceita/escreve; 10 propostas/dia; 30 dias depois de recusa; 1 conversa
   aberta por dupla; proposta vence em 7 dias (calculado, sem cron — `CJ_VENCE_DIAS` na tela). Bloqueio vale nos dois
-  sentidos e o bloqueado não fica sabendo. Teste das regras: `supabase/teste_conecta_conversas.sql` (não grava nada).
+  sentidos e o bloqueado não fica sabendo. Teste das regras (perfil automático, validação, proposta, conversa): `supabase/teste_conecta_conversas.sql` (não grava nada; contas falsas com OAB "ZZ", uma por conta, porque o banco recusa OAB repetida).
 - Tempo real: Supabase Realtime em `conecta_mensagens`/`conecta_propostas`; se o canal cair, a tela confere a cada 30 s.
 - E-mail: proposta recebida e aceita saem na hora (`api/email-transacional` `tipo: 'conecta-aviso'`, só quem fez a
   ação pede, até 10 min depois); mensagem não lida há 2h sai pelo cron de e-mail (`conectaLembretes`, 1 por conversa

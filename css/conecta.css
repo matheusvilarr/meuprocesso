@@ -62,6 +62,8 @@
 .cj-verif { display: inline-flex; align-items: center; gap: 4px; font: 500 12px/16px Montserrat, sans-serif; color: var(--cj-t2); }
 .cj-verif > .ti-discount-check { font-size: 16px; color: var(--cj-accent); }
 .cj-verif .redes { display: inline-flex; gap: 4px; margin-left: 4px; font-size: 14px; color: var(--cj-t3); }
+.cj-validando { display: inline-flex; align-items: center; gap: 4px; flex-shrink: 0; font: 500 12px/16px Montserrat, sans-serif; color: var(--cj-t3); }
+.cj-validando .ti { font-size: 14px; }
 
 /* busca */
 .cj-filtros { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 8px; }

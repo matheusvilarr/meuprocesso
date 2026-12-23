@@ -118,7 +118,7 @@
   // OAB acima da numeração atual de cada seccional, para não coincidir com advogado de verdade.
   const foto = id => `https://ctsjhsdblallguftycqs.supabase.co/storage/v1/object/public/avatars/demo/${id}.jpg`;
   const CP = (n, o) => Object.assign({
-    user_id: `c0n3c7a0-0000-4000-8000-00000000000${n}`, status: 'aprovado', aparecer_busca: true, aceitando: true,
+    user_id: `c0n3c7a0-0000-4000-8000-00000000000${n}`, status: 'aprovado', na_vitrine: true, aparecer_busca: true, aceitando: true,
     selos: { google: true }, atende: [], correspondente: [], especialidades: [], instancias: ['1ª instância', 'Tribunais'],
     formacao: [], linkedin: null, instagram: null, aprovado_em: iso(-n), criado_em: iso(-30),
   }, o);

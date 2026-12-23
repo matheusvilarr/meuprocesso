@@ -1,10 +1,10 @@
 // Conecta Jurídico — rede de advogados dentro do Meu Processo (página #page-conecta, css/conecta.css).
-// Perfil (montar, editar, publicar), vitrine dos colegas, proposta de parceria e conversa.
-// As regras valem no banco (migration_conecta_juridico.sql e migration_conecta_conversas.sql); a tela só acompanha:
+// Perfil, vitrine dos colegas, proposta de parceria e conversa.
+// As regras valem no banco (migration_conecta_juridico, _conversas e _perfil_automatico); a tela só acompanha:
 //  - o menu só aparece para admins até conecta_config.lancado_em ser preenchido (lançamento);
-//  - qualquer advogado logado vê os perfis aprovados; publicar o seu exige cadastro completo;
-//  - nome, OAB e selos vêm do cadastro (função conecta_publicar_perfil), nunca do formulário;
-//  - proposta, aceite e mensagem só com perfil aprovado; limites contra abuso nas funções conecta_propor/_responder.
+//  - toda conta com OAB já tem perfil e aparece na vitrine; sem validação da equipe, com o selo "Em validação";
+//  - nome, OAB e selos vêm do cadastro (função conecta_sincronizar), nunca do formulário;
+//  - proposta, aceite e mensagem só com perfil validado (status 'aprovado'); limites nas funções conecta_propor/_responder.
 'use strict';
 
 const CJ_AREAS = ['Cível', 'Trabalhista', 'Criminal', 'Família', 'Previdenciário', 'Tributário', 'Consumidor',
@@ -32,6 +32,8 @@ const CJ = { iniciado: false, lancado: false, carregado: false, aba: 'colegas', 
 const cjNorm = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
 const cjMeta = () => window._user?.user_metadata || {};
 const cjUfDaOab = () => (window._oabsValidas?.(cjMeta().oab) || [])[0]?.uf || '';
+// Perfil que o advogado ainda não preencheu: a UF da OAB serve de estado
+const cjUfDe = p => p.uf || (window._oabsValidas?.(p.oab) || [])[0]?.uf || '';
 const cjOabTexto = oab => {
   const v = window._oabsValidas?.(oab) || [];
   return v.length ? v.map(o => `${o.uf} ${o.num}`).join(', ') : String(oab || '');
@@ -68,8 +70,8 @@ async function conectaAbrir() {
   // shortcut: traz até 500 perfis de uma vez, filtro na tela; paginar quando a rede passar disso
   const [meu, colegas] = await Promise.all([
     _supabase.from('conecta_perfis').select('*').eq('user_id', uid).maybeSingle(),
-    _supabase.from('conecta_perfis').select('*').eq('status', 'aprovado').eq('aparecer_busca', true)
-      .neq('user_id', uid).order('aprovado_em', { ascending: false }).limit(500),
+    _supabase.from('conecta_perfis').select('*').eq('na_vitrine', true).eq('aparecer_busca', true).neq('status', 'suspenso')
+      .neq('user_id', uid).order('criado_em', { ascending: false }).limit(500),
     cjCarregarConversas(),
   ]);
   const erro = meu.error || colegas.error;
@@ -78,7 +80,8 @@ async function conectaAbrir() {
     return;
   }
   CJ.meu = meu.data;
-  CJ.colegas = colegas.data || [];
+  // Validados primeiro; "Em validação" depois
+  CJ.colegas = (colegas.data || []).sort((x, y) => (y.status === 'aprovado') - (x.status === 'aprovado'));
   CJ.colegas.forEach(p => { CJ.perfis[p.user_id] = p; });
   if (!CJ.form || !CJ.carregado) CJ.form = cjFormDe(CJ.meu);
   CJ.carregado = true;
@@ -89,12 +92,11 @@ function cjFormDe(p) {
   const f = {};
   CJ_CAMPOS.forEach(k => { f[k] = p ? p[k] : null; });
   ['atende', 'correspondente', 'areas', 'especialidades', 'tipos', 'instancias', 'formacao'].forEach(k => { f[k] = [...(f[k] || [])]; });
-  if (!p) {
-    const foto = cjMeta().avatar_url;
-    f.foto_url = CJ_FOTO_OK.test(foto || '') ? foto : null;
-    f.uf = cjUfDaOab() || null;
-    f.aceitando = true; f.aparecer_busca = true;
-  }
+  // Perfil criado sozinho no cadastro nasce vazio: sugere a foto do sistema e a UF da OAB.
+  // A foto só fica visível aos colegas quando o advogado salva.
+  if (!f.foto_url) { const foto = cjMeta().avatar_url; f.foto_url = CJ_FOTO_OK.test(foto || '') ? foto : null; }
+  if (!f.uf) f.uf = cjUfDaOab() || null;
+  if (!p) { f.aceitando = true; f.aparecer_busca = true; }
   return f;
 }
 
@@ -117,15 +119,18 @@ function cjAba(k) { CJ.aba = k; if (k !== 'conversas') CJ.conversa = null; cjRen
 
 function cjFaixa() {
   const falta = cjFaltaCadastro(), p = CJ.meu;
-  if (falta) return `<div class="cj-aviso"><i class="ti ti-id-badge-2"></i><div>Você já pode ver os colegas. Para publicar seu perfil e conversar com eles, complete seu cadastro: falta ${falta}.</div>
-    <button class="btn-secondary cj-faixa-acao" onclick="_abrirCompletarCadastro()">Completar cadastro</button></div>`;
-  if (!p || p.status === 'rascunho') return `<div class="cj-info"><i class="ti ti-user-plus"></i><div>Monte seu perfil para os colegas te acharem. Leva uns 3 minutos.</div>
-    ${CJ.aba === 'perfil' ? '' : `<button class="btn-primary cj-faixa-acao" onclick="cjAba('perfil')">Montar meu perfil</button>`}</div>`;
-  if (p.status === 'em_analise') return '<div class="cj-info"><i class="ti ti-clock"></i><div>Seu perfil está com a equipe do Meu Processo para aprovação. Até lá, você vê os colegas, mas ainda não aparece para eles.</div></div>';
+  const completar = '<button class="btn-secondary cj-faixa-acao" onclick="_abrirCompletarCadastro()">Completar cadastro</button>';
+  const vazio = !p || (!p.frase && !(p.areas || []).length);
+  const montar = CJ.aba === 'perfil' || !vazio ? '' : `<button class="btn-primary cj-faixa-acao" onclick="cjAba('perfil')">Completar meu perfil</button>`;
+  if (falta === 'a OAB') return `<div class="cj-aviso"><i class="ti ti-id-badge-2"></i><div>Você ainda não aparece para os colegas. Para aparecer e conversar com eles, complete seu cadastro: falta a OAB.</div>${completar}</div>`;
+  if (falta) return `<div class="cj-aviso"><i class="ti ti-id-badge-2"></i><div>Você aparece para os colegas com o selo "Em validação". Para a equipe validar seu perfil e você conversar com eles, complete seu cadastro: falta ${falta}.</div>${completar}</div>`;
+  if (!p) return `<div class="cj-info"><i class="ti ti-user-plus"></i><div>Monte seu perfil para os colegas te acharem. Leva uns 3 minutos.</div>${montar}</div>`;
+  if (p.status === 'em_analise' || p.status === 'rascunho') return `<div class="cj-info"><i class="ti ti-clock"></i><div>Seu perfil já aparece para os colegas com o selo "Em validação". A equipe do Meu Processo confere a sua OAB e, depois disso, você pode conversar com eles.</div>${montar}</div>`;
   if (p.status === 'ajuste') return `<div class="cj-aviso"><i class="ti ti-pencil"></i><div><b>A equipe pediu um ajuste no seu perfil:</b> ${_esc(p.motivo_ajuste || '')}</div>
     ${CJ.aba === 'perfil' ? '' : `<button class="btn-secondary cj-faixa-acao" onclick="cjAba('perfil')">Ajustar perfil</button>`}</div>`;
   if (p.status === 'suspenso') return '<div class="cj-aviso"><i class="ti ti-lock"></i><div>Seu perfil está suspenso pela equipe do Meu Processo. Fale com o suporte para entender o motivo.</div></div>';
-  if (!p.aparecer_busca) return '<div class="cj-info"><i class="ti ti-eye-off"></i><div>Seu perfil está publicado, mas você escolheu não aparecer na busca. Mude em Meu perfil → Privacidade.</div></div>';
+  if (!p.aparecer_busca) return '<div class="cj-info"><i class="ti ti-eye-off"></i><div>Você escolheu não aparecer na busca dos colegas. Mude em Meu perfil → Privacidade.</div></div>';
+  if (montar) return `<div class="cj-info"><i class="ti ti-user-plus"></i><div>Complete seu perfil para os colegas te acharem: foto, cidade, áreas e uma frase. Leva uns 3 minutos.</div>${montar}</div>`;
   return '';
 }
 
@@ -147,16 +152,16 @@ function cjFiltrar(k, v) { CJ.filtros[k] = v; document.getElementById('cj-result
 function cjResultados() {
   const f = CJ.filtros, busca = cjNorm(f.nome);
   const vazio = msg => `<div class="cj-vazio"><i class="ti ti-users"></i>${msg}</div>`;
-  if (!CJ.colegas.length) return vazio('Ainda não há colegas publicados. Monte o seu e chame quem você conhece.');
+  if (!CJ.colegas.length) return vazio('Ainda não há colegas na Conecta. Chame quem você conhece.');
   const lista = CJ.colegas.filter(p => !CJ.bloqueados.has(p.user_id) && (!f.area || p.areas.includes(f.area))
-    && (!f.uf || p.uf === f.uf || p.atende.includes(f.uf))
+    && (!f.uf || cjUfDe(p) === f.uf || p.atende.includes(f.uf))
     && (!f.tipo || p.tipos.includes(f.tipo))
     && (!busca || cjNorm(`${p.nome} ${p.cidade} ${p.correspondente.join(' ')}`).includes(busca)));
   if (!lista.length) return vazio('Ninguém com esse filtro ainda.');
   const cidade = CJ.form?.cidade, uf = CJ.form?.uf || cjUfDaOab();
   const grupos = [
     cidade && uf && [`Em ${cidade}–${uf}`, p => cjNorm(p.cidade) === cjNorm(cidade) && p.uf === uf],
-    uf && [`Atendem ${uf}`, p => p.uf === uf || p.atende.includes(uf)],
+    uf && [`Atendem ${uf}`, p => cjUfDe(p) === uf || p.atende.includes(uf)],
     [uf ? 'Outros estados' : 'Colegas', () => true],
   ].filter(Boolean);
   const usados = new Set();
@@ -167,10 +172,11 @@ function cjResultados() {
   }).join('');
 }
 
-function cjAvatar(url, tam) {
-  return `<span class="cj-av" style="width:${tam}px;height:${tam}px">${url ? `<img src="${_esc(url)}" alt="" loading="lazy">` : `<i class="ti ti-camera" style="font-size:${Math.round(tam / 2.6)}px"></i>`}</span>`;
+function cjAvatar(url, tam, icone = 'ti-user') {
+  return `<span class="cj-av" style="width:${tam}px;height:${tam}px">${url ? `<img src="${_esc(url)}" alt="" loading="lazy">` : `<i class="ti ${icone}" style="font-size:${Math.round(tam / 2.6)}px"></i>`}</span>`;
 }
 function cjSelo(p) {
+  if (p.status && p.status !== 'aprovado') return '<span class="cj-validando" title="A equipe do Meu Processo ainda não conferiu a OAB deste advogado"><i class="ti ti-clock"></i>Em validação</span>';
   const redes = Object.keys(CJ_REDES).filter(k => p.selos?.[k]);
   if (!redes.length) return '';
   const nomes = redes.map(k => CJ_REDES[k][1]);
@@ -178,24 +184,27 @@ function cjSelo(p) {
 }
 
 // A "carteirinha": foto, nome, áreas e OAB em fonte de carimbo; o resto em texto discreto.
+// estatico = a prévia do próprio perfil, que mostra onde vai cada campo ainda vazio.
 function cjCartao(p, estatico) {
+  const vazio = t => estatico ? t : '';
+  const onde = p.cidade ? `${_esc(p.cidade)}–${_esc(p.uf || '')}` : vazio('Sua cidade') || _esc(cjUfDe(p));
   const anos = p.inscrito_desde ? ` · ${new Date().getFullYear() - p.inscrito_desde} anos` : '';
   const tipos = (p.tipos || []).map(t => CJ_TIPOS_CURTO[t]).filter(Boolean).join(' · ');
   const atende = (p.atende || []).filter(u => u !== p.uf);
   const abrir = estatico ? '' : `tabindex="0" role="button" onclick="cjAbrirPerfil('${_jsArg(p.user_id)}')" onkeydown="if(event.key==='Enter')cjAbrirPerfil('${_jsArg(p.user_id)}')"`;
   return `
   <div class="cj-card ${estatico ? 'estatico' : ''}" ${abrir}>
-    <div class="cj-card-top">${cjAvatar(p.foto_url, 72)}
+    <div class="cj-card-top">${cjAvatar(p.foto_url, 72, estatico ? 'ti-camera' : 'ti-user')}
       <div style="min-width:0">
-        <div class="cj-nome">${_esc(p.nome || 'Seu nome')}</div>
-        <div class="cj-areas">${p.areas?.length ? p.areas.map(_esc).join(' · ') : 'Suas áreas'}</div>
+        <div class="cj-nome">${_esc(p.nome || vazio('Seu nome'))}</div>
+        ${p.areas?.length || estatico ? `<div class="cj-areas">${p.areas?.length ? p.areas.map(_esc).join(' · ') : 'Suas áreas'}</div>` : ''}
         <div class="cj-oab">OAB/${_esc(cjOabTexto(p.oab))}${anos}</div>
       </div>
     </div>
-    <div class="cj-frase ${p.frase ? '' : 'vazio'}">${p.frase ? _esc(p.frase) : 'Sua frase de apresentação aparece aqui'}</div>
+    ${p.frase || estatico ? `<div class="cj-frase ${p.frase ? '' : 'vazio'}">${p.frase ? _esc(p.frase) : 'Sua frase de apresentação aparece aqui'}</div>` : ''}
     ${tipos ? `<div class="cj-tipos">${tipos}</div>` : ''}
     <div class="cj-card-foot">
-      <span class="cj-meta"><i class="ti ti-map-pin"></i>${p.cidade ? `${_esc(p.cidade)}–${_esc(p.uf || '')}` : 'Sua cidade'}${atende.length ? ` · atende ${atende.map(_esc).join(', ')}` : ''}${p.aceitando === false ? ' · não aceitando agora' : ''}</span>
+      <span class="cj-meta">${onde ? `<i class="ti ti-map-pin"></i>${onde}` : ''}${atende.length ? ` · atende ${atende.map(_esc).join(', ')}` : ''}${p.aceitando === false ? ' · não aceitando agora' : ''}</span>
       ${cjSelo(p)}
     </div>
   </div>`;
@@ -217,11 +226,11 @@ function cjAbrirPerfil(id) {
           <div class="cj-areas">${(p.areas || []).map(_esc).join(' · ')}</div>
           <div class="cj-oab">OAB/${_esc(cjOabTexto(p.oab))}${p.inscrito_desde ? ` · inscrição desde ${p.inscrito_desde}` : ''}</div>
           ${p.frase ? `<div class="cj-frase">${_esc(p.frase)}</div>` : ''}
-          <div class="cj-meta" style="gap:16px">${cjSelo(p)}<span><i class="ti ti-map-pin"></i> ${_esc(p.cidade)}–${_esc(p.uf)}</span><span>${p.aceitando === false ? 'Não aceitando parcerias agora' : 'Aceitando parcerias'}</span></div>
+          <div class="cj-meta" style="gap:16px">${cjSelo(p)}${p.cidade || cjUfDe(p) ? `<span><i class="ti ti-map-pin"></i> ${p.cidade ? `${_esc(p.cidade)}–${_esc(p.uf || '')}` : _esc(cjUfDe(p))}</span>` : ''}${p.status === 'aprovado' ? `<span>${p.aceitando === false ? 'Não aceitando parcerias agora' : 'Aceitando parcerias'}</span>` : ''}</div>
         </div>
       </div>
       <div class="cj-pf-sec">
-        ${linha('Onde atua', (p.atende || []).length ? [p.uf, ...p.atende.filter(u => u !== p.uf)].map(_esc).join(', ') : _esc(p.uf))}
+        ${linha('Onde atua', [cjUfDe(p), ...(p.atende || []).filter(u => u !== cjUfDe(p))].filter(Boolean).map(_esc).join(', '))}
         ${linha('Correspondente em', (p.correspondente || []).map(_esc).join(', '))}
         ${linha('Áreas', chips(p.areas))}
         ${linha('Especialidades', chips(p.especialidades))}
@@ -250,7 +259,7 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape') cjFecharModa
 // ── meu perfil ──
 function cjEuComoPerfil() {
   const meta = cjMeta(), provs = window._user?.app_metadata?.providers || [];
-  return { ...CJ.form, nome: meta.full_name || meta.nome || window._user?.email?.split('@')[0], oab: meta.oab,
+  return { ...CJ.form, status: CJ.meu?.status || 'rascunho', nome: meta.full_name || meta.nome || window._user?.email?.split('@')[0], oab: meta.oab,
     selos: { google: provs.includes('google'), linkedin: provs.some(x => x.startsWith('linkedin')), instagram: !!CJ.meu?.selos?.instagram } };
 }
 function cjAtualizarPrevia() {
@@ -263,7 +272,6 @@ function cjTelaPerfil() {
   const tg = (k, v, rotulo, classe = '') => `<button type="button" class="cj-tg ${classe} ${f[k].includes(v) ? 'on' : ''}" aria-pressed="${f[k].includes(v)}" onclick="cjAlternar('${k}', '${_jsArg(v)}')">${_esc(rotulo)}</button>`;
   const sw = (k, titulo, sub) => `<label class="cj-switch"><input type="checkbox" ${f[k] ? 'checked' : ''} onchange="cjCampo('${k}', this.checked)"><span>${titulo}<small>${sub}</small></span></label>`;
   const verif = (k, ok) => `<div class="cj-meta" style="margin-bottom:8px"><i class="ti ${CJ_REDES[k][0]}"></i>${CJ_REDES[k][1]}: ${ok ? '<b style="color:var(--cj-ok);font-weight:500">confirmado</b>' : 'entre no Meu Processo com essa conta para ganhar o selo'}</div>`;
-  const publicado = CJ.meu?.status === 'aprovado';
   return `
   <div class="cj-editor">
     <div class="cj-pilha">
@@ -275,11 +283,11 @@ function cjTelaPerfil() {
         </div></div>
 
       <div class="cj-box"><h3><i class="ti ti-camera"></i>Foto</h3>
-        <div class="cj-foto">${cjAvatar(f.foto_url, 96)}
+        <div class="cj-foto">${cjAvatar(f.foto_url, 96, 'ti-camera')}
           <div><label class="btn-secondary" style="cursor:pointer;display:inline-flex;gap:6px;align-items:center"><i class="ti ti-upload"></i>${f.foto_url ? 'Trocar foto' : 'Enviar foto'}<input type="file" accept="image/*" hidden onchange="cjTrocarFoto(this)"></label>
             <ul class="cj-regras"><li>Seu rosto, de frente, sem óculos escuros</li><li>Sem logo, desenho ou foto em grupo</li></ul></div>
         </div>
-        <div class="cj-meta" style="margin-top:12px">É a mesma foto do seu perfil no Meu Processo.</div></div>
+        <div class="cj-meta" style="margin-top:12px">É a mesma foto do seu perfil no Meu Processo. Os colegas só veem a foto depois que você salvar.</div></div>
 
       <div class="cj-box"><h3><i class="ti ti-map-pin"></i>Onde você atua</h3>
         <div class="cj-linha cj-campo">
@@ -324,7 +332,7 @@ function cjTelaPerfil() {
         ${sw('aceitando', 'Aceitando parcerias agora', 'Desligado: seu cartão mostra "não aceitando agora"')}</div>
 
       <div class="cj-salvar">
-        <button class="btn-primary" onclick="cjSalvar()" ${CJ.salvando ? 'disabled' : ''}>${CJ.salvando ? 'Salvando' : publicado ? 'Salvar alterações' : 'Salvar e publicar'}</button>
+        <button class="btn-primary" onclick="cjSalvar()" ${CJ.salvando ? 'disabled' : ''}>${CJ.salvando ? 'Salvando' : 'Salvar perfil'}</button>
         <span class="cj-erro" role="alert">${_esc(CJ.erro)}</span>
       </div>
     </div>
@@ -395,7 +403,7 @@ async function cjSalvar() {
   if (CJ.salvando) return;
   const { dados, erro } = cjDadosParaGravar(CJ.form);
   if (erro) { CJ.erro = erro; return cjRender(); }
-  const uid = window._user.id, eraAprovado = CJ.meu?.status === 'aprovado';
+  const uid = window._user.id;
   CJ.salvando = true; CJ.erro = ''; cjRender();
   // Inserir ou atualizar (não upsert: o advogado não tem permissão de gravar a coluna user_id num UPDATE)
   const gravar = CJ.meu
@@ -408,12 +416,12 @@ async function cjSalvar() {
   CJ.meu = meu || CJ.meu;
   CJ.salvando = false;
   if (errGravar) CJ.erro = `Não deu para salvar: ${errGravar.message}`;
-  else if (errPub) CJ.erro = `Salvo como rascunho. Para publicar: ${errPub.message.replace(/^CADASTRO: /, '')}`;
+  else if (errPub) CJ.erro = `O perfil foi salvo, mas não deu para conferir o cadastro: ${errPub.message}`;
   cjRender();
   if (errGravar || errPub) return;
-  showToast(status === 'aprovado'
-    ? (eraAprovado ? 'Perfil atualizado.' : 'Perfil publicado. Os colegas já te encontram na Conecta Jurídico.')
-    : 'Perfil enviado para a equipe aprovar.');
+  showToast(status === 'aprovado' ? 'Perfil salvo.'
+    : status === 'em_analise' ? 'Perfil salvo. A equipe do Meu Processo vai validar sua OAB.'
+    : 'Perfil salvo. Complete seu cadastro para a equipe validar seu perfil.');
 }
 
 // ── proposta de parceria e conversa ──
@@ -661,7 +669,7 @@ async function cjEnviar() {
   const { data, error } = await _supabase.from('conecta_mensagens')
     .insert({ proposta_id: CJ.conversa, autor: cjEu(), texto }).select().single();
   CJ.enviando = false;
-  if (error) return showToast(error.code === '42501' ? 'Não foi possível enviar. A conversa foi bloqueada ou o seu perfil não está publicado.' : `Não deu para enviar: ${error.message}`, 'error');
+  if (error) return showToast(error.code === '42501' ? 'Não foi possível enviar. A conversa foi bloqueada ou o seu perfil não está validado.' : `Não deu para enviar: ${error.message}`, 'error');
   ta.value = ''; ta.style.height = 'auto';
   cjChegouMensagem(data);
   const box = document.getElementById('cj-msgs');
@@ -744,12 +752,14 @@ function cjAcaoProposta(p) {
   const aberta = CJ.propostas.find(c => cjOutro(c) === p.user_id && ['conversa', 'recebida', 'enviada'].includes(cjSituacao(c)));
   if (aberta) return `${fechar}<button class="btn-primary" onclick="cjFecharModal();cjAbrirConversa('${_jsArg(aberta.id)}')">${cjSituacao(aberta) === 'conversa' ? 'Abrir conversa' : 'Ver proposta'}</button>`;
   if (CJ.semConversas) return fechar;
+  if (p.status !== 'aprovado') return nota('A equipe do Meu Processo ainda está validando este perfil. Depois disso, vocês podem conversar.') + fechar;
   if (p.aceitando === false) return nota('Não está aceitando parcerias agora.') + fechar;
   const falta = cjFaltaCadastro();
   if (falta) return nota(`Para propor parceria, complete seu cadastro: falta ${falta}.`) + fechar
     + '<button class="btn-primary" onclick="cjFecharModal();_abrirCompletarCadastro()">Completar cadastro</button>';
-  if (CJ.meu?.status !== 'aprovado') return nota('Para propor parceria, publique o seu perfil primeiro.') + fechar
-    + `<button class="btn-primary" onclick="cjFecharModal();cjAba('perfil')">Montar meu perfil</button>`;
+  if (CJ.meu?.status !== 'aprovado') return nota(CJ.meu?.status === 'ajuste' ? 'A equipe pediu um ajuste no seu perfil. Depois de ajustar e validar, você pode propor parceria.'
+    : 'Seu perfil ainda está em validação pela equipe. Depois disso, você pode propor parceria.') + fechar
+    + (CJ.meu?.status === 'ajuste' ? `<button class="btn-primary" onclick="cjFecharModal();cjAba('perfil')">Ajustar meu perfil</button>` : '');
   return `${fechar}<button class="btn-primary" onclick="cjProporAbrir('${_jsArg(p.user_id)}')"><i class="ti ti-send"></i> Propor parceria</button>`;
 }
 
