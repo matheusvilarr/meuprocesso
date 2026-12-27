@@ -24,6 +24,7 @@
   (function () { var s = document.createElement('script'); s.src = '/js/analytics.js'; s.defer = true; document.head.appendChild(s); })();
 </script>
 <meta charset="UTF-8">
+<meta name="robots" content="noindex, nofollow">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Dashboard — Meu Processo</title>
 <link rel="icon" type="image/png" href="img/images/logo.png">
@@ -1102,6 +1103,22 @@
         </div>
         <div style="padding:14px 24px;border-top:1px solid var(--gray-100);display:flex;justify-content:flex-end">
           <button class="btn-primary" onclick="salvarPerfil()"><i class="ti ti-check"></i> Salvar perfil</button>
+        </div>
+      </div>
+
+      <!-- Avisos por e-mail: o link "descadastrar" dos e-mails grava emails_desativados; aqui a pessoa liga de volta -->
+      <div class="card">
+        <div class="card-header">
+          <div class="card-title"><i class="ti ti-mail"></i> Avisos por e-mail</div>
+        </div>
+        <div style="padding:18px 24px">
+          <label style="display:flex;align-items:flex-start;gap:10px;cursor:pointer">
+            <input type="checkbox" id="config-emails" onchange="salvarAvisosEmail(this)" style="margin-top:3px;width:16px;height:16px;cursor:pointer;accent-color:var(--navy)">
+            <span>
+              <span style="display:block;font-size:13px;font-weight:600;color:var(--gray-700)">Receber os e-mails automáticos</span>
+              <span style="display:block;font-size:12px;color:var(--gray-400);margin-top:2px">Novidades dos processos, intimações, prazos e honorários vencidos. Desligado, seus processos continuam sendo acompanhados aqui no painel.</span>
+            </span>
+          </label>
         </div>
       </div>
 

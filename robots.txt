@@ -3,4 +3,4 @@ Allow: /
 Disallow: /dashboard
 Disallow: /api/
 
-Sitemap: https://meuprocesso.app.br/sitemap.xml
+Sitemap: https://www.meuprocesso.app.br/sitemap.xml

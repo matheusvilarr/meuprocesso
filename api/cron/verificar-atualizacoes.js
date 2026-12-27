@@ -100,6 +100,19 @@ async function descadastrar(req, res) {
     return res.status(400).send(pagina('Link inválido', 'Este link de descadastro não é válido ou está incompleto. Se quiser parar de receber os e-mails, responda qualquer e-mail nosso pedindo o descadastro.'));
   }
 
+  // Abrir o link (GET) só pergunta. Antivírus de e-mail corporativo (Safe Links do
+  // Outlook e parecidos) visita os links do e-mail sozinho, e o GET descadastrava
+  // quem nunca clicou. Descadastra o botão abaixo (POST, form sem action = mesma URL)
+  // ou o "Cancelar inscrição" do Gmail/Outlook (List-Unsubscribe-Post, também POST).
+  // Voltar a receber segue no GET: um robô reativando não faz mal.
+  res.setHeader('Cache-Control', 'no-store');
+  if (req.method !== 'POST' && !voltar) {
+    const botao = `<form method="POST" style="margin-top:22px"><input type="hidden" name="confirmar" value="1">
+  <button type="submit" style="background:#053958;color:#fff;border:0;border-radius:8px;padding:12px 26px;font-size:14px;font-weight:600;cursor:pointer">Sim, parar de receber</button></form>
+  <a href="https://www.meuprocesso.app.br/dashboard" style="display:inline-block;margin-top:14px;font-size:13px;color:#0d5a96">Não, quero continuar recebendo</a>`;
+    return res.status(200).send(pagina('Parar de receber os e-mails?', 'Você deixa de receber os e-mails automáticos do Meu Processo (novidades dos processos, intimações, prazos). Seus processos continuam sendo acompanhados normalmente no painel, e dá para ligar de novo em Configurações.', botao));
+  }
+
   try {
     const admin = createClient(SUPA_URL, SUPA_SERVICE_KEY);
     await definirDescadastro(admin, userId, !voltar);
@@ -107,13 +120,15 @@ async function descadastrar(req, res) {
     return res.status(500).send(pagina('Não deu certo', 'Tivemos um problema ao salvar sua preferência. Tente de novo em alguns minutos.'));
   }
 
-  if (req.method === 'POST') return res.status(200).send('ok');
+  // POST do botão da página (confirmar=1) mostra a tela; o do Gmail/Outlook só quer o 200
+  const doBotao = req.body && typeof req.body === 'object' ? req.body.confirmar === '1' : /confirmar=1/.test(String(req.body || ''));
+  if (req.method === 'POST' && !doBotao) return res.status(200).send('ok');
 
   if (voltar) {
     return res.status(200).send(pagina('Avisos reativados ✓', 'Você voltou a receber os e-mails automáticos do Meu Processo.'));
   }
   const linkVoltar = `<a href="${linkDescadastro(userId)}&voltar=1" style="display:inline-block;margin-top:20px;font-size:13px;color:#0d5a96">Cliquei sem querer — quero continuar recebendo</a>`;
-  return res.status(200).send(pagina('Pronto, você foi descadastrado', 'Você não vai mais receber os e-mails automáticos do Meu Processo. Seus processos continuam sendo acompanhados normalmente no painel.', linkVoltar));
+  return res.status(200).send(pagina('Pronto, você foi descadastrado', 'Você não vai mais receber os e-mails automáticos do Meu Processo. Seus processos continuam sendo acompanhados normalmente no painel, e dá para ligar de novo em Configurações → Avisos por e-mail.', linkVoltar));
 }
 
 // Botão "Confirmar e entrar" do lembrete de e-mail não confirmado. Chegar aqui

@@ -1847,6 +1847,19 @@ async function salvarProcesso() {
 
 // ── SUPABASE: CARREGAR PROCESSOS ─────────────────────────────────────────
 
+// O Supabase devolve no máximo 1.000 linhas por consulta: um escritório com mais
+// processos que isso via só parte deles, sem aviso. montar(de, ate) = a consulta
+// com .range(de, ate) — precisa de ordem estável (id no desempate).
+async function _lerTodas(montar) {
+  const todas = [];
+  for (let de = 0; ; de += 1000) {
+    const { data, error } = await montar(de, de + 999);
+    if (error) return { data: null, error };
+    todas.push(...(data || []));
+    if (!data || data.length < 1000) return { data: todas, error: null };
+  }
+}
+
 async function carregarProcessos() {
   if (!window._user) return;
 
@@ -1858,7 +1871,8 @@ async function carregarProcessos() {
 
   // Carrega processos + compartilhamentos em paralelo
   const [processosRes, countArqRes, sharedWithMeRes, mySharesRes, pendentesRes] = await Promise.all([
-    _supabase.from('processos').select('*').neq('status', 'Arquivado').order('created_at', { ascending: false }),
+    _lerTodas((de, ate) => _supabase.from('processos').select('*').neq('status', 'Arquivado')
+      .order('created_at', { ascending: false }).order('id').range(de, ate)),
     _supabase.from('processos').select('id', { count: 'exact', head: true }).eq('status', 'Arquivado'),
     _supabase.from('processo_compartilhamentos').select('processo_id,owner_nome,nivel_acesso').eq('shared_with_id', uid).eq('status', 'aceito'),
     _supabase.from('processo_compartilhamentos').select('processo_id,shared_with_nome,nivel_acesso').eq('owner_id', uid).eq('status', 'aceito'),
@@ -3508,7 +3522,8 @@ function renderizarTimelineCNJ(proc) {
   const ctxRotina = [...(proc.movimentos_recentes || []), ...(proc.novos_movimentos || [])];
   const movsCNJ   = (proc.movimentos_recentes || []).map(m => ({ ...m, _tipo: 'cnj', _rotina: _movRotina(m, ctxRotina) }));
   const notas     = (proc.notas_manuais || []).map(n => ({ nome: n.texto, data: n.created_at, _tipo: 'nota', _id: n.id }));
-  const novosSet  = new Set((proc.novos_movimentos || []).map(_chaveMov));
+  // Lido = nada é "Novo", mesmo que novos_movimentos antigos tenham ficado gravados (113 processos em 12/2026)
+  const novosSet  = new Set(proc.notificacao_pendente ? (proc.novos_movimentos || []).map(_chaveMov) : []);
 
   // LOG (historico) removido da timeline principal — contabilizado nos badges das abas
   // Repetidos (mesmo dia e nome, ex: a mesma intimação para 4 partes) viram uma linha "×4".
@@ -4940,8 +4955,8 @@ async function _sincronizarTodos() {
   // A data de verificação em cache é de quando a página abriu: numa aba aberta
   // há horas, o cron já verificou boa parte dos processos e a aba consultaria
   // tudo de novo no DataJud. Relê só essa coluna antes de cada passada.
-  const { data: verif } = await _supabase.from('processos')
-    .select('id, ultima_verificacao').eq('user_id', window._escritorioId);
+  const { data: verif } = await _lerTodas((de, ate) => _supabase.from('processos')
+    .select('id, ultima_verificacao').eq('user_id', window._escritorioId).order('id').range(de, ate));
   if (verif?.length) {
     const porId = new Map(verif.map(v => [v.id, v.ultima_verificacao]));
     for (const p of window._processosDB || []) if (porId.has(p.id)) p.ultima_verificacao = porId.get(p.id);
@@ -6326,6 +6341,8 @@ function carregarConfiguracoes() {
   const emailEl = document.getElementById('config-email');
   if (nomeEl)  nomeEl.value  = nome;
   if (emailEl) emailEl.value = email;
+  const emailsEl = document.getElementById('config-emails');
+  if (emailsEl) emailsEl.checked = !meta.emails_desativados;
 
   atualizarAvatarPreview(nome, cor);
 
@@ -6612,6 +6629,17 @@ function atualizarFotoLabel() {
          <span onclick="removerFotoPerfil()" style="color:var(--red);cursor:pointer">Remover</span>
        </span>`
     : `<span style="font-size:12px;color:var(--gray-400)">Clique na foto para enviar · JPG, PNG até 3 MB</span>`;
+}
+
+// Mesmo campo que o link "descadastrar" dos e-mails grava (lib/sync-comum.js, definirDescadastro)
+async function salvarAvisosEmail(el) {
+  const receber = el.checked;
+  el.disabled = true;
+  const { error } = await _supabase.auth.updateUser({ data: { emails_desativados: !receber } });
+  el.disabled = false;
+  if (error) { el.checked = !receber; showToast('Não deu para salvar: ' + error.message, 'error'); return; }
+  if (window._user) window._user.user_metadata = { ...window._user.user_metadata, emails_desativados: !receber };
+  showToast(receber ? 'Você volta a receber os e-mails automáticos.' : 'E-mails automáticos desligados.');
 }
 
 async function salvarPerfil() {
