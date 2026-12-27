@@ -43,6 +43,20 @@ async function rvAtualizarBadge() {
     const n = data?.total || 0;
     const b = document.getElementById('badge-revisao');
     if (b) { b.textContent = n || ''; b.style.display = n ? 'inline-block' : 'none'; b.title = n ? 'Aguardando decisão, faltando rodar no banco ou com data vencida' : ''; }
+    // Sino no topo do painel: aparece assim que a função existe; o número só quando há pendência.
+    const sino = document.getElementById('adm-sino-revisao'), num = document.getElementById('adm-sino-num');
+    if (sino && num) {
+      const partes = [
+        data?.decisao && `${data.decisao} aguardando decisão`,
+        data?.banco && `${data.banco} faltando rodar no banco`,
+        data?.atrasados && `${data.atrasados} com data prevista vencida`,
+      ].filter(Boolean);
+      sino.hidden = false;
+      num.hidden = !n;
+      num.textContent = n > 99 ? '99+' : String(n);
+      sino.title = n ? `Revisão do sistema: ${partes.join(', ')}` : 'Revisão do sistema: nada pendente';
+      sino.setAttribute('aria-label', sino.title);
+    }
   } catch (_) { /* função ainda não existe: sem badge */ }
 }
 

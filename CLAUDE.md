@@ -192,7 +192,7 @@ antiga em aberto — parcial e adiantado de vários meses são o mesmo gesto.
 | `notif_log` | `notif_log` | Evita e-mail repetido no mesmo dia |
 | `error_log` | `error_log`, `erros_navegador` | Erros dos crons (service role) e da tela do advogado (origem `navegador`, só pela RPC `registrar_erro_navegador`, com limite); só admins leem |
 | `avisos_sistema` | `aviso_sistema` | Faixa no topo do dashboard escrita pelo admin (painel → "Aviso aos advogados"); 1 ativo por vez |
-| `revisao_itens` | `revisao` | Cronograma de revisão do sistema (painel admin → Revisão). Só admins; fica no banco e não no código porque o repositório é público. O que gera aviso (número no menu "Painel Admin", alerta na Saúde do sistema, e-mail às segundas no cron `morning`) é decidido por `revisao_pendencias()` — não repetir a regra no JS |
+| `revisao_itens` | `revisao` | Cronograma de revisão do sistema (painel admin → Revisão). Só admins; fica no banco e não no código porque o repositório é público. O que gera aviso (número no menu "Painel Admin", sino no topo do painel admin, alerta na Saúde do sistema, e-mail às segundas no cron `morning`) é decidido por `revisao_pendencias()` — não repetir a regra no JS |
 | `conecta_perfis`, `conecta_config` | `conecta_juridico`, `conecta_perfil_automatico` | Conecta Jurídico: perfil do advogado na rede (criado sozinho no cadastro) e data de lançamento |
 | `conecta_anuncios` (+ `cartao`/`anuncio_id` em `conecta_mensagens`) | `conecta_mural` | Conecta: mural de parcerias (anúncio) e cartão do caso dentro da conversa |
 | `conecta_contatos` (+ `usuario`, `contato_*`, `recebe_mensagens` em `conecta_perfis`) | `conecta_pagina` | Conecta: página pública do advogado; a tabela só limita o formulário (sem texto, sem IP) |

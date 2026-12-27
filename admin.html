@@ -22,7 +22,13 @@
         <span class="adm-logo">Meu Processo</span>
         <span class="adm-badge">ADMIN</span>
       </div>
-      <a href="dashboard.html" class="adm-voltar"><i class="ti ti-arrow-left"></i> Voltar ao dashboard</a>
+      <div class="adm-header-dir">
+        <!-- Contador da revisão do sistema (js/admin-revisao.js → rvAtualizarBadge); some sem a migration -->
+        <button class="adm-sino" id="adm-sino-revisao" hidden onclick="irParaAba('revisao')" aria-label="Revisão do sistema">
+          <i class="ti ti-bell"></i><span class="adm-sino-num" id="adm-sino-num" hidden></span>
+        </button>
+        <a href="dashboard.html" class="adm-voltar"><i class="ti ti-arrow-left"></i> Voltar ao dashboard</a>
+      </div>
     </header>
 
     <main class="adm-main">
