@@ -69,6 +69,7 @@ async function init() {
   carregarSaude();
   carregarAvisoSistema();
   if (typeof rvAtualizarBadge === 'function') rvAtualizarBadge();
+  if (location.hash === '#revisao') irParaAba('revisao');   // link do menu do sistema e do e-mail semanal
 }
 let _tabsProntas = false;
 

@@ -5,6 +5,7 @@ import emailHandler from './cron/verificar-atualizacoes.js';
 import djenCadernosHandler from '../lib/djen-cadernos.js';
 import { ehMovDJEN, abrirExecucao, fecharExecucao, registrarEnvio, INDICES_FORA_DO_DATAJUD } from '../lib/sync-comum.js';
 import { conectaAdmin } from '../lib/conecta.js';
+import { revisaoPendencias, textoPendencias } from '../lib/revisao.js';
 
 const SUPA_URL         = 'https://ctsjhsdblallguftycqs.supabase.co';
 const SUPA_SERVICE_KEY = process.env.SUPABASE_SERVICE_KEY;
@@ -1107,6 +1108,10 @@ async function acaoSaude(req, res, admin) {
     { tipo: 'filtro', filtro: 'vencendo', label: 'Ver quem' });
   if (vencidas) add('info', `${vencidas} conta(s) com assinatura vencida`, 'Esses usuários estão travados na tela de cobrança.',
     { tipo: 'filtro', filtro: 'vencidos', label: 'Ver quem' });
+
+  const rv = await revisaoPendencias(admin);
+  if (rv?.total) add('atencao', `Revisão do sistema: ${rv.total} item(ns) pedindo atenção`,
+    `${textoPendencias(rv)}.`, { tipo: 'aba', aba: 'revisao', label: 'Ver revisão' });
 
   return res.json({
     ok: true,

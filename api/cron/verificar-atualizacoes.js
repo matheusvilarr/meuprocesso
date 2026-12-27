@@ -10,6 +10,7 @@ import { usuariosComAcesso, enviarAvisoReativacao, enviarEmail, tituloProcesso, 
          tokenDescadastro, linkDescadastro, definirDescadastro, lerOab, alertarAdmins,
          linkConfirmarCadastro, validarLinkConfirmarCadastro } from '../../lib/sync-comum.js';
 import { conectaLembretes } from '../../lib/conecta.js';
+import { revisaoResumoSemanal } from '../../lib/revisao.js';
 // Conta de parcelas/pagamentos de honorários — o MESMO arquivo que a tela usa
 // (dashboard.html carrega como <script>), pra e-mail e tela nunca discordarem
 // sobre o que está vencido. Expõe globalThis.HonCalc.
@@ -60,6 +61,8 @@ export default async function handler(req, res) {
   try {
     // Conecta: mensagem não lida há 2h. Todos os horários agendados ficam entre 7h e 22h de Brasília; não derruba o resto.
     if (tipo !== 'instant') await conectaLembretes(admin);
+    // Revisão do sistema: resumo aos admins às segundas, só se houver pendência (lib/revisao.js).
+    if (tipo === 'morning') await revisaoResumoSemanal(admin);
     if (tipo === 'instant')           return await rodarInstant(admin, res, hoje);
     if (tipo === 'morning')           return await rodarMorning(admin, res, hoje);
     if (tipo === 'afternoon')         return await rodarAfternoon(admin, res, hoje);

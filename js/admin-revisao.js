@@ -35,13 +35,15 @@ function rvAviso(msg, erro) {
   rvAviso._t = setTimeout(() => el.classList.remove('visivel'), erro ? 6000 : 2200);
 }
 
+// Mesma regra do menu do sistema, da Saúde do sistema e do e-mail semanal: revisao_pendencias() no banco.
 async function rvAtualizarBadge() {
   try {
-    const { count, error } = await _supabase.from('revisao_itens').select('id', { count: 'exact', head: true }).eq('status', 'achado');
+    const { data, error } = await _supabase.rpc('revisao_pendencias');
     if (error) return;
+    const n = data?.total || 0;
     const b = document.getElementById('badge-revisao');
-    if (b) { b.textContent = count || ''; b.style.display = count ? 'inline-block' : 'none'; }
-  } catch (_) { /* tabela ainda não existe: sem badge */ }
+    if (b) { b.textContent = n || ''; b.style.display = n ? 'inline-block' : 'none'; b.title = n ? 'Aguardando decisão, faltando rodar no banco ou com data vencida' : ''; }
+  } catch (_) { /* função ainda não existe: sem badge */ }
 }
 
 async function carregarRevisao() {

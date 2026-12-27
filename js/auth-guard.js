@@ -187,6 +187,7 @@ function _registrarAnalytics(user, assinatura, gravandoAcesso) {
     if (window._isAdmin) {
       const navAdmin = document.getElementById('nav-item-admin');
       if (navAdmin) navAdmin.style.display = 'flex';
+      _avisoRevisaoAdmin();
     }
     if (typeof conectaIniciar === 'function') conectaIniciar();
 
@@ -214,3 +215,25 @@ function _registrarAnalytics(user, assinatura, gravandoAcesso) {
     aplicarUI();
   }
 })();
+
+// Admin: número no item "Painel Admin" do menu quando a revisão do sistema tem item aguardando decisão,
+// faltando rodar no banco ou com data vencida — regra no banco (revisao_pendencias, migration_revisao.sql).
+// O clique leva direto à aba Revisão. Sem a migration (ou erro), o menu fica como sempre.
+async function _avisoRevisaoAdmin() {
+  try {
+    const { data, error } = await _supabase.rpc('revisao_pendencias');
+    if (error || !data?.total) return;
+    const nav = document.getElementById('nav-item-admin');
+    const badge = document.getElementById('badge-admin-revisao');
+    if (!nav || !badge) return;
+    badge.textContent = data.total > 99 ? '99+' : String(data.total);
+    badge.style.display = 'inline-flex';
+    const partes = [
+      data.decisao && `${data.decisao} aguardando decisão`,
+      data.banco && `${data.banco} faltando rodar no banco`,
+      data.atrasados && `${data.atrasados} com data prevista vencida`,
+    ].filter(Boolean);
+    nav.title = `Revisão do sistema: ${partes.join(', ')}`;
+    nav.onclick = () => { window.location.href = '/admin#revisao'; };
+  } catch (_) { /* aviso nunca atrapalha a entrada no sistema */ }
+}
