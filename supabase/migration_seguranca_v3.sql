@@ -2,6 +2,8 @@
 -- Migração: Segurança v3 (dez/2026)
 --   1. Colaborador só entra pelo convite
 --   2. Parceiro não cria nem passa tarefa para a conta de terceiros
+--   3. Membro de quadro compartilhado não cria tarefa na conta de terceiros
+--   4. Documento enviado por parceiro fica no escritório dono do processo
 -- Execute no SQL Editor do Supabase (projeto ctsjhsdblallguftycqs)
 --
 -- ── 1. COLABORADORES ── Por quê: a policy "colaboradores_escritorio" (FOR ALL) só exigia que quem grava
@@ -105,6 +107,55 @@ CREATE TRIGGER proteger_tarefa_trg
   BEFORE UPDATE ON public.tarefas
   FOR EACH ROW EXECUTE FUNCTION public.proteger_tarefa();
 
+
+-- ── 3. TAREFAS DE QUADRO COMPARTILHADO ──────────────────────
+-- Mesma falha do item 2, pelo outro caminho: "tarefas_quadro_shared_insert"
+-- (migration_quadro_compartilhamentos_v1) só conferia que quem grava é membro
+-- aceito do quadro — não DE QUEM é a tarefa. Agora a tarefa tem de ser de quem
+-- cria ou do dono do quadro. A tela cria no nome de quem está logado: nada muda.
+DROP POLICY IF EXISTS "tarefas_quadro_shared_insert" ON public.tarefas;
+CREATE POLICY "tarefas_quadro_shared_insert" ON public.tarefas
+  FOR INSERT WITH CHECK (
+    quadro_id IS NOT NULL AND EXISTS (
+      SELECT 1 FROM public.quadro_compartilhamentos qc
+      WHERE qc.quadro_id = tarefas.quadro_id
+        AND qc.membro_id = auth.uid()
+        AND qc.status    = 'aceito'
+        AND tarefas.user_id IN (auth.uid(), qc.dono_id)
+    )
+  );
+
+
+-- ── 4. DOCUMENTOS ENVIADOS POR PARCEIRO ─────────────────────
+-- "documentos_parceiro" (migration_assinatura_no_servidor) deixava o parceiro
+-- gravar o documento com o escritorio_id de qualquer conta e em nome de outra
+-- pessoa (uploader_id). Agora o documento novo (ou alterado) tem de ficar no
+-- escritório dono do processo e registrar quem enviou de verdade — é o que a
+-- tela já faz (uploadDocumento). Ler e apagar continuam iguais.
+-- (Os anexos ainda não funcionam — o bucket não existe —, então nada em uso muda.)
+DROP POLICY IF EXISTS "documentos_parceiro" ON public.documentos;
+CREATE POLICY "documentos_parceiro" ON public.documentos FOR ALL
+  USING (
+    EXISTS (
+      SELECT 1 FROM public.processo_compartilhamentos pc
+      WHERE pc.processo_id    = documentos.processo_id
+        AND pc.shared_with_id = auth.uid()
+        AND pc.status         = 'aceito'
+        AND pc.nivel_acesso   = 'total'
+    )
+  )
+  WITH CHECK (
+    documentos.uploader_id = auth.uid() AND EXISTS (
+      SELECT 1 FROM public.processo_compartilhamentos pc
+      JOIN public.processos p ON p.id = pc.processo_id
+      WHERE pc.processo_id    = documentos.processo_id
+        AND pc.shared_with_id = auth.uid()
+        AND pc.status         = 'aceito'
+        AND pc.nivel_acesso   = 'total'
+        AND documentos.escritorio_id = p.user_id
+    )
+  );
+
 NOTIFY pgrst, 'reload schema';
 
 COMMIT;
@@ -116,6 +167,8 @@ COMMIT;
 
 -- ── COMO DESFAZER (volta às regras antigas, com as falhas) ──
 -- DROP TRIGGER proteger_tarefa_trg ON public.tarefas;   (a policy antiga de tarefas está em migration_tarefas_compartilhamento.sql)
+-- Itens 3 e 4: as regras antigas estão em migration_quadro_compartilhamentos_v1.sql
+-- ("tarefas_quadro_shared_insert") e migration_assinatura_no_servidor.sql ("documentos_parceiro").
 -- DROP POLICY "colaboradores_ler" ON public.colaboradores;
 -- DROP POLICY "colaboradores_titular" ON public.colaboradores;
 -- DROP TRIGGER proteger_colaborador_trg ON public.colaboradores;
