@@ -68,6 +68,7 @@ async function init() {
   carregarPendentes(); // carrega em background só para mostrar badge
   carregarSaude();
   carregarAvisoSistema();
+  if (typeof rvAtualizarBadge === 'function') rvAtualizarBadge();
 }
 let _tabsProntas = false;
 
@@ -504,6 +505,7 @@ function setupTabs() {
       if (btn.dataset.tab === 'licencas')      carregarLicencas();
       if (btn.dataset.tab === 'conecta')       carregarConectaAdmin();
       if (btn.dataset.tab === 'fontes')        renderFontes();
+      if (btn.dataset.tab === 'revisao')       carregarRevisao();
     });
   });
 }

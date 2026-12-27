@@ -128,6 +128,7 @@
         <button class="adm-tab" data-tab="sincronizacoes"><i class="ti ti-refresh"></i> Sincronizações</button>
         <button class="adm-tab" data-tab="djen-cadernos"><i class="ti ti-file-stack"></i> Cadernos DJEN</button>
         <button class="adm-tab" data-tab="execucoes"><i class="ti ti-history"></i> Execuções</button>
+        <button class="adm-tab" data-tab="revisao"><i class="ti ti-list-check"></i> Revisão <span class="adm-badge-tab" id="badge-revisao" style="display:none;background:#d97706;color:#fff;border-radius:10px;padding:1px 7px;font-size:11px;margin-left:4px;"></span></button>
         <button class="adm-tab" data-tab="fontes"><i class="ti ti-plug-connected"></i> Fontes de dados</button>
         <button class="adm-tab" data-tab="emails"><i class="ti ti-mail"></i> E-mails</button>
         <button class="adm-tab" data-tab="codigos"><i class="ti ti-ticket"></i> Códigos de convite</button>
@@ -276,6 +277,19 @@
         <div class="sync-stats-row" id="exec-stats-row"></div>
         <div id="exec-dias-wrap" style="margin-top:24px;"></div>
         <div id="exec-tabela-wrap" style="margin-top:24px;"></div>
+      </section>
+
+      <!-- REVISÃO DO SISTEMA (js/admin-revisao.js; itens na tabela revisao_itens, só admins) -->
+      <section id="tab-revisao" class="adm-panel" style="display:none;">
+        <div class="adm-panel-header">
+          <h2>Cronograma de revisão do sistema</h2>
+          <div style="display:flex;gap:8px;">
+            <button class="adm-btn-secondary" onclick="rvNovoItem()"><i class="ti ti-plus"></i> Novo item</button>
+            <button class="adm-btn-secondary" onclick="carregarRevisao()"><i class="ti ti-refresh"></i> Atualizar</button>
+          </div>
+        </div>
+        <p class="fontes-intro">Revisão ponto a ponto, da segurança ao funcionamento. Cada item mostra a situação, o que foi decidido e quem mexeu por último. Só administradores veem esta lista.</p>
+        <div id="rv-wrap"></div>
       </section>
 
       <!-- FONTES DE DADOS (lista em js/fontes-juridicas.js) -->
@@ -456,5 +470,6 @@
   <script src="js/fontes-juridicas.js"></script>
   <script src="js/admin.js"></script>
   <script src="js/admin-conecta.js"></script>
+  <script src="js/admin-revisao.js"></script>
 </body>
 </html>

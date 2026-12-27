@@ -52,6 +52,7 @@ Repositório: `github.com/matheusvilarr/meuprocesso`
 │   ├── registro-erros.js   # Erros não tratados do dashboard → error_log (origem 'navegador')
 │   ├── honorarios-calc.js  # Conta dos honorários (globalThis.HonCalc) — tela E cron de e-mail
 │   ├── conecta.js          # Conecta Jurídico (rede de advogados) — ver seção própria
+│   ├── admin-revisao.js    # Painel admin → aba Revisão (cronograma de revisão; itens em revisao_itens)
 │   ├── supabase-client.js  # Inicializa Supabase (_supabase global, PKCE)
 │   ├── login.js, registro.js, admin.js, home.js
 │   └── main.js             # Legado — nenhuma página carrega
@@ -190,6 +191,7 @@ antiga em aberto — parcial e adiantado de vários meses são o mesmo gesto.
 | `notif_log` | `notif_log` | Evita e-mail repetido no mesmo dia |
 | `error_log` | `error_log`, `erros_navegador` | Erros dos crons (service role) e da tela do advogado (origem `navegador`, só pela RPC `registrar_erro_navegador`, com limite); só admins leem |
 | `avisos_sistema` | `aviso_sistema` | Faixa no topo do dashboard escrita pelo admin (painel → "Aviso aos advogados"); 1 ativo por vez |
+| `revisao_itens` | `revisao` | Cronograma de revisão do sistema (painel admin → Revisão). Só admins; fica no banco e não no código porque o repositório é público |
 | `conecta_perfis`, `conecta_config` | `conecta_juridico`, `conecta_perfil_automatico` | Conecta Jurídico: perfil do advogado na rede (criado sozinho no cadastro) e data de lançamento |
 | `conecta_anuncios` (+ `cartao`/`anuncio_id` em `conecta_mensagens`) | `conecta_mural` | Conecta: mural de parcerias (anúncio) e cartão do caso dentro da conversa |
 | `conecta_contatos` (+ `usuario`, `contato_*`, `recebe_mensagens` em `conecta_perfis`) | `conecta_pagina` | Conecta: página pública do advogado; a tabela só limita o formulário (sem texto, sem IP) |
