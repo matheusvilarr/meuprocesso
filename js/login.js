@@ -310,6 +310,7 @@ document.getElementById('su-password').addEventListener('input', function () {
 // Impede que a mesma OAB (mesmo advogado) crie várias contas pra ganhar
 // vários trials — checa contra as contas já cadastradas.
 let _oabDuplicadaSu   = false;
+let _oabSemSu         = false;   // OAB de outra conta: cria a conta sem ela e pede autorização depois de entrar
 let _oabUltimaCheckSu = '';
 let _oabTimerSu       = null;
 
@@ -332,8 +333,15 @@ async function checarOabSu(oab) {
     _oabUltimaCheckSu = oab;
     const err = document.getElementById('suOabError');
     if (_oabDuplicadaSu) {
-      err.textContent = 'Esse número de OAB já tem uma conta cadastrada. Já tem conta? Faça login.';
+      _oabSemSu = false;
+      err.innerHTML = 'Esse número de OAB já tem uma conta cadastrada. Já tem conta? Faça login. ' +
+        'Se a OAB é de outro advogado, <a href="#" id="su-oab-sem">crie a conta sem ela</a> e, depois de entrar, peça a ele autorização para usá-la.';
       err.classList.add('show');
+      document.getElementById('su-oab-sem')?.addEventListener('click', ev => {
+        ev.preventDefault();
+        _oabSemSu = true;
+        err.textContent = 'A conta será criada sem a OAB. Depois de entrar, informe a OAB e peça autorização ao dono.';
+      });
     } else {
       err.classList.remove('show');
     }
@@ -412,11 +420,12 @@ document.getElementById('signupForm').addEventListener('submit', async function 
     btn.textContent = 'Verificando OAB...';
     await checarOabSu(oab);
   }
-  if (_oabDuplicadaSu) {
+  if (_oabDuplicadaSu && !_oabSemSu) {
     btn.classList.remove('loading');
     btn.textContent = 'Criar conta';
     return;
   }
+  const oabConta = _oabDuplicadaSu ? '' : oab;
 
   btn.classList.add('loading');
   btn.textContent = 'Criando conta...';
@@ -425,7 +434,7 @@ document.getElementById('signupForm').addEventListener('submit', async function 
     email,
     password,
     options: {
-      data: { full_name: nome, nome, oab, telefone, como_conheceu: comoConheceu, origem: window.mpOrigem?.() || null },
+      data: { full_name: nome, nome, oab: oabConta, telefone, como_conheceu: comoConheceu, origem: window.mpOrigem?.() || null },
       emailRedirectTo: window.location.origin + '/dashboard',
     },
   });

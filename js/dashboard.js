@@ -5082,6 +5082,7 @@ window.addEventListener('DOMContentLoaded', () => {
     carregarTarefas().then(() => carregarEventosDashboard());
     carregarDescobertos();
     carregarAvisosFilaSTJ();
+    _avisarPedidosOab();
     aplicarAvatarSidebar();
   }
 
@@ -5269,9 +5270,10 @@ async function _salvarTelaOAB() {
       // contas pra ganhar vários testes).
       const r = await fetch('/api/verificar-oab?oab=' + encodeURIComponent(uf + num));
       const { existe } = await r.json().catch(() => ({}));
-      if (existe) {
+      const situacao = existe ? await _situacaoOab(uf, num) : 'livre';
+      if (situacao !== 'livre') {
         _gaTelaOAB('oab_tela_duplicada');
-        err.textContent = 'Essa OAB já tem uma conta no Meu Processo. Se for sua, entre por ela — ou fale com o suporte.';
+        _mostrarOabEmUso(err, uf, num, situacao);
         return;
       }
     }
@@ -6354,6 +6356,7 @@ function carregarConfiguracoes() {
   if (telEl) telEl.value = meta.telefone   || '';
 
   _oabRenderChips();
+  _carregarAutorizacoesOab();
 
   // Boas-vindas: só enquanto o trial está travado na OAB. Depois de liberado
   // some, para não virar enfeite permanente na tela de configurações.
@@ -6691,16 +6694,32 @@ async function salvarEscritorio() {
     showToast('OAB sem o estado. Selecione a UF e clique em Adicionar.', 'warning');
     return;
   }
-  const oab = validas.map(o => `${o.uf} ${o.num}`).join(', ');
+  let oab = validas.map(o => `${o.uf} ${o.num}`).join(', ');
 
   // Mesma checagem do cadastro, só para a OAB que entrou agora (a que já estava
   // no perfil não se confere de novo). O banco também barra — isto só dá a
   // mensagem clara antes.
   const atuais = new Set((window._oabsValidas?.(window._user?.user_metadata?.oab) || []).map(o => o.uf + o.num));
+  const esperando = [];   // pedida ao dono: fica fora do perfil até ele aprovar (o resto salva)
   for (const o of validas.filter(o => !atuais.has(o.uf + o.num))) {
     const r = await fetch('/api/verificar-oab?oab=' + encodeURIComponent(o.uf + o.num)).catch(() => null);
     const { existe } = r ? await r.json().catch(() => ({})) : {};
-    if (existe) { showToast(`A OAB ${o.uf} ${o.num} já tem uma conta no Meu Processo. Se for sua, fale com o suporte.`, 'warning'); return; }
+    if (!existe) continue;
+    const situacao = await _situacaoOab(o.uf, o.num);
+    if (situacao === 'livre') continue;
+    if (situacao !== 'pendente') {
+      const pedir = await _confirmar(
+        `A OAB ${o.uf} ${o.num} já tem uma conta no Meu Processo. Se a OAB é sua, entre pela conta que já existe ou fale com o suporte. Se não, você pode pedir ao dono autorização para usá-la nesta conta: ele recebe um e-mail e decide.`,
+        'OAB já cadastrada', { textoOk: 'Pedir autorização', icone: '🔑' });
+      if (!pedir) return;
+      const r = await _pedirAutorizacaoOab(o.uf, o.num);
+      if (r.situacao === 'livre') continue;
+      if (r.status !== 'pendente') return;   // o erro já apareceu no aviso
+    }
+    esperando.push(o);
+  }
+  if (esperando.length) {
+    oab = validas.filter(o => !esperando.includes(o)).map(o => `${o.uf} ${o.num}`).join(', ');
   }
 
   const { error } = await _supabase.auth.updateUser({
@@ -6738,7 +6757,148 @@ async function salvarEscritorio() {
     setTimeout(() => showPage('dashboard'), 900);
     return;
   }
+  if (esperando.length) {
+    showToast(`Dados salvos. A OAB ${esperando.map(o => `${o.uf} ${o.num}`).join(', ')} entra no seu perfil quando o dono aprovar.`, 'success');
+    return;
+  }
   showToast('Dados do escritório salvos!');
+}
+
+// ── AUTORIZAÇÃO DE USO DA OAB ──
+// OAB que já está em outra conta: o dono pode autorizar esta conta a usá-la
+// (lib/oab-autorizacao.js, migration_oab_autorizacao.sql). A regra fica no banco.
+async function _apiOabAutorizacao(acao, body = {}) {
+  try {
+    const { data: { session } } = await _supabase.auth.getSession();
+    if (!session) return { erro: 'Entre na sua conta de novo.' };
+    const r = await fetch('/api/verificar-oab?acao=' + acao, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.access_token}` },
+      body: JSON.stringify(body),
+    });
+    return await r.json().catch(() => ({ erro: 'Resposta inesperada do servidor.' }));
+  } catch (_) {
+    return { erro: 'Sem conexão. Tente de novo.' };
+  }
+}
+
+// 'livre' = pode gravar (autorizada, ou o dono pondo a própria de volta) | 'pendente' | 'em_uso'
+async function _situacaoOab(uf, num) {
+  const r = await _apiOabAutorizacao('situacao', { oab: uf + num });
+  if (r.situacao === 'livre') return 'livre';
+  return r.pedido === 'pendente' ? 'pendente' : 'em_uso';
+}
+
+async function _pedirAutorizacaoOab(uf, num) {
+  const r = await _apiOabAutorizacao('pedir', { oab: uf + num });
+  if (r.situacao === 'livre') {
+    showToast('Essa OAB está livre: é só salvar.', 'success');
+  } else if (r.status === 'pendente') {
+    showToast(r.jaPedido ? 'Você já pediu: estamos esperando o dono da OAB responder.'
+      : 'Pedido enviado. Quando o dono aprovar, a OAB entra no seu perfil e avisamos por e-mail.', 'success');
+  } else {
+    showToast(r.erro || 'Não deu para enviar o pedido agora.', 'warning');
+  }
+  _carregarAutorizacoesOab();
+  return r;
+}
+
+// Na tela "Complete seu cadastro" (por cima de tudo, até do _confirmar) o convite vai na própria mensagem.
+function _mostrarOabEmUso(el, uf, num, situacao) {
+  const oab = `${_esc(uf)} ${_esc(num)}`;
+  el.innerHTML = situacao === 'pendente'
+    ? `Você já pediu ao dono da OAB ${oab} para usá-la. Assim que ele aprovar, ela entra no seu perfil e avisamos por e-mail.`
+    : `Essa OAB já tem uma conta no Meu Processo. Se for sua, entre por ela. Se não, ` +
+      `<button type="button" class="link-btn" style="background:none;border:0;padding:0;color:inherit;font:inherit;font-weight:600;text-decoration:underline;cursor:pointer" ` +
+      `onclick="_pedirAutorizacaoOab('${_jsArg(uf)}','${_jsArg(num)}').then(r => { if (r.status === 'pendente') _mostrarOabEmUso(this.parentElement, '${_jsArg(uf)}', '${_jsArg(num)}', 'pendente'); })">peça autorização ao dono</button>.`;
+}
+
+async function _carregarAutorizacoesOab() {
+  const card  = document.getElementById('card-oab-autorizacoes');
+  const lista = document.getElementById('oab-autorizacoes-lista');
+  if (!card || !lista || !window._user) return;
+  // Pergunta barata direto ao banco antes de chamar o servidor: quase ninguém tem pedido.
+  const { data: algum, error } = await _supabase.from('oab_autorizacoes').select('id').limit(1);
+  if (error || !algum?.length) { card.style.display = 'none'; return; }
+  const r = await _apiOabAutorizacao('listar');
+  const recebidos = r.recebidos || [], enviados = r.enviados || [];
+  if (!recebidos.length && !enviados.length) { card.style.display = 'none'; return; }
+  card.style.display = '';
+
+  const quando = iso => _tempoRelativo(iso) || '';
+  const linha = (texto, botoes = '') => `
+    <div style="display:flex;align-items:center;gap:12px;padding:12px 0;border-bottom:1px solid var(--gray-100)">
+      <div style="flex:1;font-size:13px;color:var(--gray-700);line-height:1.5">${texto}</div>
+      <div style="display:flex;gap:6px;flex-shrink:0">${botoes}</div>
+    </div>`;
+  const botao = (rotulo, acao, perigo) =>
+    `<button type="button" class="${perigo ? 'btn-secondary' : 'btn-primary'}" style="padding:6px 12px;font-size:12px${perigo ? ';color:#b91c1c' : ''}" onclick="${acao}">${rotulo}</button>`;
+
+  const htmlRecebidos = recebidos.map(p => {
+    const quem = `<b>${_esc(p.nome)}</b>${p.email ? ` (${_esc(p.email)})` : ''}`;
+    return p.status === 'pendente'
+      ? linha(`${quem} pediu para usar a sua OAB <b>${_esc(p.oab)}</b> · ${_esc(quando(p.pedido_em))}`,
+          botao('Aprovar', `_responderAutorizacaoOab('${_jsArg(p.id)}','aprovar','${_jsArg(p.nome)}')`) +
+          botao('Recusar', `_responderAutorizacaoOab('${_jsArg(p.id)}','recusar','${_jsArg(p.nome)}')`, true))
+      : linha(`${quem} usa a sua OAB <b>${_esc(p.oab)}</b> com a sua autorização`,
+          botao('Retirar', `_responderAutorizacaoOab('${_jsArg(p.id)}','retirar','${_jsArg(p.nome)}')`, true));
+  }).join('');
+
+  const htmlEnviados = enviados.map(p => {
+    const oab = `<b>${_esc(p.oab)}</b>`;
+    if (p.status === 'pendente') return linha(`Você pediu para usar a OAB ${oab} · esperando o dono responder`,
+      botao('Cancelar pedido', `_cancelarPedidoOab('${_jsArg(p.id)}')`, true));
+    if (p.status === 'aprovada') return linha(`Você usa a OAB ${oab} com autorização de <b>${_esc(p.dono || 'dono da OAB')}</b>`);
+    if (p.status === 'recusada') return linha(`O dono da OAB ${oab} recusou o seu pedido`);
+    return linha(`O dono da OAB ${oab} retirou a autorização`);
+  }).join('');
+
+  lista.innerHTML =
+    (htmlRecebidos ? `<div style="font-size:12px;font-weight:600;color:var(--gray-500);text-transform:uppercase;letter-spacing:.04em">Quem usa a sua OAB</div>${htmlRecebidos}` : '') +
+    (htmlEnviados ? `<div style="font-size:12px;font-weight:600;color:var(--gray-500);text-transform:uppercase;letter-spacing:.04em;margin-top:${htmlRecebidos ? 18 : 0}px">OAB de outro advogado</div>${htmlEnviados}` : '');
+}
+
+async function _responderAutorizacaoOab(id, decisao, nome) {
+  if (decisao !== 'aprovar') {
+    const ok = await _confirmar(decisao === 'retirar'
+      ? `${nome} deixa de usar a sua OAB: ela sai do perfil dessa conta, que para de receber as publicações e sugestões dela.`
+      : `O pedido de ${nome} será recusado.`,
+      decisao === 'retirar' ? 'Retirar a autorização?' : 'Recusar o pedido?',
+      { textoOk: decisao === 'retirar' ? 'Retirar' : 'Recusar', perigo: true });
+    if (!ok) return;
+  }
+  const r = await _apiOabAutorizacao('responder', { id, decisao });
+  if (r.ok) {
+    showToast(decisao === 'aprovar' ? `Autorizado. A OAB já está no perfil de ${nome}.`
+      : decisao === 'retirar' ? 'Autorização retirada.' : 'Pedido recusado.', 'success');
+  } else {
+    showToast(r.erro || 'Não deu para concluir agora.', 'warning');
+  }
+  _carregarAutorizacoesOab();
+}
+
+async function _cancelarPedidoOab(id) {
+  const r = await _apiOabAutorizacao('cancelar', { id });
+  showToast(r.ok ? 'Pedido cancelado.' : (r.erro || 'Não deu para cancelar agora.'), r.ok ? 'success' : 'warning');
+  _carregarAutorizacoesOab();
+}
+
+// Na chegada: avisa o dono de pedido esperando resposta; o botão do e-mail (?abrir=oab-autorizacoes) abre direto.
+async function _avisarPedidosOab() {
+  if (!window._user || window._isColaborador) return;
+  const abrir = _paramsEntrada.get('abrir') === 'oab-autorizacoes';
+  if (abrir) _paramsEntrada.delete('abrir');
+  const { data, error } = await _supabase.from('oab_autorizacoes').select('id')
+    .eq('dono_id', window._user.id).eq('status', 'pendente');
+  if (abrir) {
+    showPage('configuracoes');
+    setTimeout(() => document.getElementById('card-oab-autorizacoes')?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 600);
+    return;
+  }
+  if (!error && data?.length) {
+    showToast(data.length === 1 ? 'Um advogado pediu para usar a sua OAB. Veja em Configurações.'
+      : `${data.length} pedidos para usar a sua OAB. Veja em Configurações.`, 'warning');
+  }
 }
 
 // Mesmos 4 critérios do cadastro (js/login.js) — tamanho, maiúscula, número

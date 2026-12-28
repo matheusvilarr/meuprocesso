@@ -2,6 +2,7 @@
 // cadastro pra evitar que o mesmo advogado crie várias contas (e vários
 // trials) com a mesma OAB só formatada diferente.
 //   GET /api/verificar-oab?oab=SP123456 -> { existe: true|false }
+//   POST ?acao=... (com login) -> pedido de autorização ao dono da OAB (lib/oab-autorizacao.js)
 // A trava de verdade é a trigger do banco (migration_oab_unica.sql); esta rota
 // só deixa a tela avisar antes, com uma mensagem clara.
 //
@@ -11,6 +12,7 @@
 import { createClient } from '@supabase/supabase-js';
 import { lerOab } from '../lib/sync-comum.js';
 import { paginaAdvogado } from '../lib/conecta-pagina.js';
+import { oabAutorizacao } from '../lib/oab-autorizacao.js';
 
 const SUPA_URL         = 'https://ctsjhsdblallguftycqs.supabase.co';
 const SUPA_SERVICE_KEY = process.env.SUPABASE_SERVICE_KEY;
@@ -23,6 +25,11 @@ export default async function handler(req, res) {
   if (req.query?.pagina !== undefined) {
     if (!SUPA_SERVICE_KEY) return res.status(500).send('Configuração ausente.');
     return paginaAdvogado(req, res, createClient(SUPA_URL, SUPA_SERVICE_KEY));
+  }
+  // Autorização de uso da OAB (com login): ?acao=situacao|pedir|listar|responder|cancelar
+  if (req.query?.acao !== undefined) {
+    if (!SUPA_SERVICE_KEY) return res.status(500).json({ erro: 'Configuração ausente.' });
+    return oabAutorizacao(req, res, createClient(SUPA_URL, SUPA_SERVICE_KEY));
   }
   if (req.method !== 'GET') return res.status(405).end();
 

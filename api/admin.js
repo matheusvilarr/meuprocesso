@@ -3,7 +3,7 @@ import crypto from 'crypto';
 import { repararDatajudIndex, sincronizarDatajud } from './cron/sincronizar.js';
 import emailHandler from './cron/verificar-atualizacoes.js';
 import djenCadernosHandler from '../lib/djen-cadernos.js';
-import { ehMovDJEN, abrirExecucao, fecharExecucao, registrarEnvio, INDICES_FORA_DO_DATAJUD } from '../lib/sync-comum.js';
+import { ehMovDJEN, abrirExecucao, fecharExecucao, registrarEnvio, INDICES_FORA_DO_DATAJUD, lerOab } from '../lib/sync-comum.js';
 import { conectaAdmin } from '../lib/conecta.js';
 import { revisaoPendencias, textoPendencias } from '../lib/revisao.js';
 
@@ -137,24 +137,27 @@ async function acaoDados(req, res, admin, adminUser) {
   const assinaturaMap = {};
   for (const s of assinaturasRows || []) assinaturaMap[s.escritorio_id] = s;
 
-  // Conta quantas contas usam cada OAB (normalizada) — pra sinalizar
-  // duplicidade no painel (advogado tentando ter vários trials).
-  const normalizarOab = oab => String(oab || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+  // Conta quantas contas usam cada OAB — pra sinalizar duplicidade no painel
+  // (advogado tentando ter vários trials). OAB usada com autorização do dono
+  // (migration_oab_autorizacao.sql) não conta como duplicada.
+  const { data: autorizacoes } = await admin.from('oab_autorizacoes').select('oab, autorizado_id')
+    .eq('status', 'aprovada').then(r => r, () => ({ data: [] }));
+  const autorizadas = new Set((autorizacoes || []).map(a => `${a.autorizado_id}|${a.oab}`));
+  const chavesOab = u => String(u.user_metadata?.oab || '').split(',').map(lerOab).filter(Boolean).map(o => o.uf + o.num);
+  const oabsProprias = u => chavesOab(u).filter(k => !autorizadas.has(`${u.id}|${k}`));
   const contagemOab = {};
-  for (const u of users) {
-    const oabNorm = normalizarOab(u.user_metadata?.oab);
-    if (oabNorm) contagemOab[oabNorm] = (contagemOab[oabNorm] || 0) + 1;
-  }
+  for (const u of users) for (const k of new Set(oabsProprias(u))) contagemOab[k] = (contagemOab[k] || 0) + 1;
 
   const advogados = users
     .map(u => {
-      const oabNorm = normalizarOab(u.user_metadata?.oab);
+      const proprias = oabsProprias(u);
       return {
         id:             u.id,
         nome:           u.user_metadata?.full_name || u.user_metadata?.nome || '—',
         email:          u.email,
         oab:            u.user_metadata?.oab || '—',
-        oabDuplicado:   oabNorm ? contagemOab[oabNorm] > 1 : false,
+        oabDuplicado:   proprias.some(k => contagemOab[k] > 1),
+        oabAutorizada:  chavesOab(u).length > proprias.length,
         criadoEm:       u.created_at,
         comoConheceu:   u.user_metadata?.como_conheceu || null,
         // Só ultimo_acesso (gravado pelo auth-guard quando a pessoa ABRE o

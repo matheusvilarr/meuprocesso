@@ -75,6 +75,7 @@ Repositório: `github.com/matheusvilarr/meuprocesso`
 │   ├── conecta.js          # Conecta no servidor: e-mails, avisos, painel admin
 │   ├── conecta-pagina.js   # Página pública do advogado (/adv/<usuario>) e o formulário de contato
 │   ├── djen-cadernos.js    # Lógica do cron de cadernos do DJEN
+│   ├── oab-autorizacao.js  # Dono da OAB autoriza outra conta (rotas ?acao= de api/verificar-oab.js)
 │   └── revisao.js          # Revisão do sistema: alerta na Saúde do sistema e e-mail semanal aos admins
 ├── scripts/
 │   ├── api.py              # FastAPI — expõe scrapers como REST (porta 8000)
@@ -193,6 +194,7 @@ antiga em aberto — parcial e adiantado de vários meses são o mesmo gesto.
 | `error_log` | `error_log`, `erros_navegador` | Erros dos crons (service role) e da tela do advogado (origem `navegador`, só pela RPC `registrar_erro_navegador`, com limite); só admins leem |
 | `avisos_sistema` | `aviso_sistema` | Faixa no topo do dashboard escrita pelo admin (painel → "Aviso aos advogados"); 1 ativo por vez |
 | `revisao_itens` | `revisao` | Cronograma de revisão do sistema (painel admin → Revisão). Só admins; fica no banco e não no código porque o repositório é público. O que gera aviso (número no menu "Painel Admin", sino no topo do painel admin, alerta na Saúde do sistema, e-mail às segundas no cron `morning`) é decidido por `revisao_pendencias()` — não repetir a regra no JS |
+| `oab_autorizacoes` | `oab_autorizacao` | Dono da OAB autoriza outra conta a usá-la (ver "Cadastro: OAB + telefone"); cada um lê só os pedidos em que está, quem grava é o servidor |
 | `conecta_perfis`, `conecta_config` | `conecta_juridico`, `conecta_perfil_automatico` | Conecta Jurídico: perfil do advogado na rede (criado sozinho no cadastro) e data de lançamento |
 | `conecta_anuncios` (+ `cartao`/`anuncio_id` em `conecta_mensagens`) | `conecta_mural` | Conecta: mural de parcerias (anúncio) e cartão do caso dentro da conversa |
 | `conecta_contatos` (+ `usuario`, `contato_*`, `recebe_mensagens` em `conecta_perfis`) | `conecta_pagina` | Conecta: página pública do advogado; a tabela só limita o formulário (sem texto, sem IP) |
@@ -534,6 +536,15 @@ do painel admin (`js/admin-conecta.js` → `api/admin.js?acao=conecta...` → `l
   OAB que **entra** no perfil quando outra conta confirmada já a usa (duplicatas antigas ficam como estão). A tela avisa
   antes por `/api/verificar-oab` (função `oab_em_uso`). Leitura da OAB: `oabs_normalizadas` (SQL) = `lerOab`
   (lib/sync-comum.js) = `_oabsValidas` (auth-guard.js) — **mudar nas três** (a migration tem autoteste).
+- **Dono da OAB autoriza outra conta** (`migration_oab_autorizacao.sql`, tabela `oab_autorizacoes`; decisão do Lucas,
+  28/12/2026): a outra conta pede (tela "Complete seu cadastro", Configurações, ou cria a conta sem a OAB no cadastro
+  por e-mail); o dono recebe e-mail e aprova/recusa/retira no cartão "Autorizações de OAB" das Configurações
+  (`?abrir=oab-autorizacoes`). Ao aprovar, o **servidor** põe a OAB no perfil da outra conta; ao retirar, tira
+  (`lib/oab-autorizacao.js`, rotas `POST /api/verificar-oab?acao=`). A regra "essa OAB é de outra conta" é
+  `oab_bloqueada_para()` — a trigger e o servidor usam a mesma. A conta autorizada recebe DJEN, sugestões e e-mails
+  da OAB (cada conta o seu; 2 destinatários = 2 da cota da Resend — limites a definir); na **Conecta** a OAB continua
+  só do dono: `conecta_sincronizar` nessa migration é cópia da de `migration_conecta_perfil_automatico.sql` que ignora
+  a OAB autorizada — **mudou uma, mude a outra**. Teste do banco: `supabase/teste_oab_autorizacao.sql`.
 - "Complete seu cadastro" (`#tela-oab`) abre sozinho só no 1º acesso (fecha em "Agora não"); depois fica a
   faixa `.aviso-cadastro`. `?completar=1` (botões de e-mail) abre direto.
 - Boas-vindas para **toda** conta nova no 1º acesso (`boas_vindas_enviada`, até 7 dias); a busca pela OAB
