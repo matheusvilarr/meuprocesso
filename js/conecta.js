@@ -8,8 +8,16 @@
 //  - anúncio e cartão de processo são montados pelo banco (conecta_cartao): número/classe/órgão só vêm do processo, nunca partes.
 'use strict';
 
-const CJ_AREAS = ['Cível', 'Trabalhista', 'Criminal', 'Família', 'Previdenciário', 'Tributário', 'Consumidor',
-  'Empresarial', 'Imobiliário', 'Administrativo', 'Bancário', 'Ambiental'];
+// Nomes já gravados em perfis e anúncios — não renomear um existente, só acrescentar.
+const CJ_AREAS = ['Administrativo', 'Aeronáutico', 'Agrário e Agronegócio', 'Ambiental', 'Animal',
+  'Arbitragem e Mediação', 'Bancário', 'Cível', 'Compliance e Anticorrupção', 'Condominial', 'Constitucional',
+  'Consumidor', 'Contratos', 'Criminal', 'Desportivo', 'Digital e Proteção de Dados', 'Direito do Idoso',
+  'Direitos Humanos', 'Educacional', 'Eleitoral', 'Empresarial', 'Energia e Regulatório', 'Família',
+  'Imigração e Internacional', 'Imobiliário', 'Infância e Juventude', 'Licitações e Contratos Públicos',
+  'Marítimo e Portuário', 'Militar', 'Minerário', 'Notarial e Registral', 'Penal Econômico',
+  'Pessoa com Deficiência', 'Previdenciário', 'Propriedade Intelectual', 'Recuperação Judicial e Falência',
+  'Saúde e Direito Médico', 'Securitário', 'Servidor Público', 'Sucessões e Inventário', 'Trabalhista',
+  'Trânsito', 'Tributário'];
 const CJ_TIPOS = { assumo: 'Assumo a causa', divido: 'Divido a causa', audiencia: 'Faço audiência ou diligência', parecer: 'Dou parecer ou consultoria' };
 const CJ_TIPOS_CURTO = { assumo: 'Assume a causa', divido: 'Divide a causa', audiencia: 'Faz audiência', parecer: 'Dá parecer' };
 // O mesmo tipo, do lado de quem propõe (o mesmo texto do e-mail em lib/conecta.js)
