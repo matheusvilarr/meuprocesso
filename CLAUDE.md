@@ -615,6 +615,9 @@ data dela, fora dos 100 não grava, "Novo"/e-mail só até 7 dias).
 - **NÃO commitar** sem o usuário pedir explicitamente
 - **Mudanças locais primeiro** — testar antes de commitar
 - Push na `main` = deploy imediato em produção (Vercel)
+- **Publicar = skill `/publicar`** (`.claude/skills/publicar/`): chama o agente `revisor` (`.claude/agents/revisor.md`,
+  só lê — confere a mudança contra as regras deste arquivo), roda os testes, junta o que o outro lado publicou e confere
+  se a Vercel subiu. Regra nova que o revisor deva cobrar → acrescentar no checklist dele
 - O usuário (Matheus Vilar) é o advogado dono do produto — falar em português
 - Preferir edições cirúrgicas a reescritas grandes
 - Não adicionar comentários óbvios no código — só onde o "porquê" é não-óbvio
