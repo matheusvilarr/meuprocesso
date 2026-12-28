@@ -619,6 +619,8 @@ data dela, fora dos 100 não grava, "Novo"/e-mail só até 7 dias).
   -- anon só se a tela de login/landing precisar ler (raro)
   ```
   RLS continua obrigatório — o GRANT libera a API, a policy decide quais linhas cada um vê.
+- **Visitante sem login (`anon`) não tem permissão em nada do `public`** (`migration_seguranca_v4.sql`): nenhuma tela
+  usa o banco sem login. Função `SECURITY DEFINER` nova: `REVOKE EXECUTE ... FROM PUBLIC, anon` + `GRANT ... TO authenticated`.
 - **Mas este projeto ainda dá permissão TOTAL a `authenticated` em tabela nova** (privilégio padrão do schema
   public — conferido em 22/12/2026). GRANT por coluna (ex.: "o advogado não grava `status`") só vale se a migration
   fizer antes `REVOKE ALL ON public.tabela FROM anon, authenticated;` — senão a coluna protegida continua gravável
