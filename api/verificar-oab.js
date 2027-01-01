@@ -13,6 +13,7 @@ import { createClient } from '@supabase/supabase-js';
 import { lerOab } from '../lib/sync-comum.js';
 import { paginaAdvogado } from '../lib/conecta-pagina.js';
 import { oabAutorizacao } from '../lib/oab-autorizacao.js';
+import { LIMITES, codigoIp, recusouPorLimite } from '../lib/limite.js';
 
 const SUPA_URL         = 'https://ctsjhsdblallguftycqs.supabase.co';
 const SUPA_SERVICE_KEY = process.env.SUPABASE_SERVICE_KEY;
@@ -40,6 +41,9 @@ export default async function handler(req, res) {
 
   try {
     const admin = createClient(SUPA_URL, SUPA_SERVICE_KEY);
+    // Pública (o cadastro pergunta antes da conta existir): sem limite, dava para testar
+    // OAB por OAB quem usa o sistema.
+    if (await recusouPorLimite(res, admin, 'oab:' + codigoIp(req), LIMITES.oab)) return;
 
     // Uma consulta no banco (conta confirmada com essa OAB?).
     const { data, error } = await admin.rpc('oab_em_uso', { p_oab: chave });

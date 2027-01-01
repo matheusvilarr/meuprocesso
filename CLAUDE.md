@@ -76,7 +76,8 @@ Repositório: `github.com/matheusvilarr/meuprocesso`
 │   ├── conecta-pagina.js   # Página pública do advogado (/adv/<usuario>) e o formulário de contato
 │   ├── djen-cadernos.js    # Lógica do cron de cadernos do DJEN
 │   ├── oab-autorizacao.js  # Dono da OAB autoriza outra conta (rotas ?acao= de api/verificar-oab.js)
-│   └── revisao.js          # Revisão do sistema: alerta na Saúde do sistema e e-mail semanal aos admins
+│   ├── revisao.js          # Revisão do sistema: alerta na Saúde do sistema e e-mail semanal aos admins
+│   └── limite.js           # Limite de tentativas nas rotas (LIMITES; deixa passar se o banco falhar)
 ├── scripts/
 │   ├── api.py              # FastAPI — expõe scrapers como REST (porta 8000)
 │   ├── scraper_pje.py      # Playwright: scraping do portal PJe TJDFT
@@ -190,6 +191,7 @@ antiga em aberto — parcial e adiantado de vários meses são o mesmo gesto.
 | `djen_cadernos_fila` | `djen_cadernos` | Fila do cron de cadernos do DJEN |
 | `cron_execucoes` | `cron_execucoes` | 1 linha por execução de cron (saúde no painel admin) |
 | `email_envios` | `email_envios` | Controle da cota do Resend |
+| `limite_tentativas` | `limite_tentativas` | Limite de tentativas por IP (código, sem guardar o IP) ou por conta: checagem de OAB e código de acesso (a busca de processos ainda não: a tela reconsulta a cada 30 min o processo que o DataJud não acha, e conta grande passa de 1000/h no uso normal). Só o servidor, pela função `limite_tentativa()`; valores em `LIMITES` (lib/limite.js). Rota pública nova = pôr limite |
 | `notif_log` | `notif_log` | Evita e-mail repetido no mesmo dia |
 | `error_log` | `error_log`, `erros_navegador` | Erros dos crons (service role) e da tela do advogado (origem `navegador`, só pela RPC `registrar_erro_navegador`, com limite); só admins leem |
 | `avisos_sistema` | `aviso_sistema` | Faixa no topo do dashboard escrita pelo admin (painel → "Aviso aos advogados"); 1 ativo por vez |

@@ -3,6 +3,7 @@
 //   POST /api/codigo-acesso?acao=registrar { codigo } -> { ok }
 
 import { createClient } from '@supabase/supabase-js';
+import { LIMITES, codigoIp, recusouPorLimite } from '../lib/limite.js';
 
 const SUPA_URL         = 'https://ctsjhsdblallguftycqs.supabase.co';
 const SUPA_SERVICE_KEY = process.env.SUPABASE_SERVICE_KEY;
@@ -23,6 +24,7 @@ async function validar(req, res) {
 
   try {
     const admin = createClient(SUPA_URL, SUPA_SERVICE_KEY);
+    if (await recusouPorLimite(res, admin, 'codigo:' + codigoIp(req), LIMITES.codigo, { valido: false })) return;
     const { data } = await admin
       .from('codigos_acesso')
       .select('id, usos_max, usos_atual')
@@ -56,6 +58,8 @@ async function registrar(req, res) {
 
   try {
     const admin = createClient(SUPA_URL, SUPA_SERVICE_KEY);
+    // Cada chamada aqui percorre a lista de contas do Auth: sem limite, era um jeito barato de pesar o servidor.
+    if (await recusouPorLimite(res, admin, 'codigo-uso:' + codigoIp(req), LIMITES.codigoUso, { ok: false })) return;
 
     const { data } = await admin
       .from('codigos_acesso')

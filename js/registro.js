@@ -69,14 +69,14 @@ async function validarCodigo(codigo) {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ codigo }),
     });
-    const { valido } = await r.json();
+    const { valido, erro } = await r.json();
     _codigoValidado = valido;
     const icon = document.getElementById('codigo-check-icon');
     icon.textContent = valido ? '✓' : '✗';
     icon.className   = `codigo-check ${valido ? 'ok' : 'err'}`;
     const err = document.getElementById('codigoError');
     if (!valido) {
-      err.textContent = 'Código inválido ou inativo.';
+      err.textContent = r.status === 429 ? erro : 'Código inválido ou inativo.';
       err.classList.add('show');
     } else {
       err.classList.remove('show');
